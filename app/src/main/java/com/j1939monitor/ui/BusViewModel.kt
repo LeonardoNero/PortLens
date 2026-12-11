@@ -33,6 +33,9 @@ import com.j1939monitor.dash.defaultSelection
 import com.j1939monitor.dash.pickerRows
 import com.j1939monitor.dash.resetSeen
 import com.j1939monitor.decode.Units
+import com.j1939monitor.bus.FrameSource
+import com.j1939monitor.bus.RequestGate
+import com.j1939monitor.bus.RequestResult
 
 data class DashState(val gauges: List<GaugeState>, val usingDefault: Boolean, val vin: String?)
 
@@ -50,6 +53,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
     /** The running model; touched only on [busDispatcher]. */
     private var model: BusModel? = null
     @Volatile private var vin: String? = null
+    @Volatile private var frameSource: FrameSource? = null
 
     /** Shown in place of data when the chosen source cannot run yet. */
     private val _sourceMessage = MutableStateFlow<String?>(null)
@@ -66,6 +70,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                     _live.value = null
                     _dash.value = null
                     vin = null
+                    frameSource = null
                     if (source != DataSource.SIMULATED) {
                         _sourceMessage.value = "Adapter support arrives in the next build."
                         return@collectLatest
@@ -75,6 +80,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                     val clock = SourceClock()
                     withContext(busDispatcher) { this@BusViewModel.model = model }
                     val sim = SimSource(profile, faults)
+                    frameSource = sim
                     coroutineScope {
                         launch(busDispatcher) { sim.frames().collect { model.ingest(it); clock.onIngest(model.lastUs, System.nanoTime()) } }
                         launch(busDispatcher) {
@@ -113,6 +119,9 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
             s.copy(rangeOverrides = if (metric == null) s.rangeOverrides - k else s.rangeOverrides + (k to metric))
         }
     }
+
+    /** Asks [da] (255 = every module) for [pgn]. Harmless reads only: no arming or confirmation (Daniel). */
+    fun request(pgn: Int, da: Int = 255): RequestResult = RequestGate(settings.value.allowRequests).send(frameSource, pgn, da)
 
     fun updateSettings(transform: (Settings) -> Settings) {
         viewModelScope.launch { store.update(transform) }

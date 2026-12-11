@@ -111,3 +111,27 @@ fun simulate(profile: BusProfile, faults: Boolean, fromUs: Long, toUs: Long): Li
     out.sortBy { it.tUs }
     return out
 }
+
+private fun b(vararg v: Int) = ByteArray(v.size) { v[it].toByte() }
+
+/** Answers a diagnostic request as the simulated modules would, 30 ms after [tUs]. Pure. */
+fun simAnswer(profile: BusProfile, faults: Boolean, req: Frame, tUs: Long): List<Frame> {
+    if (req.pgn != 59904 || req.data.size < 3) return emptyList()
+    val pgn = (req.data[0].toInt() and 0xFF) or ((req.data[1].toInt() and 0xFF) shl 8) or ((req.data[2].toInt() and 0xFF) shl 16)
+    val at = tUs + 30_000
+    val b67 = profile == BusProfile.IH_CE_B67
+    fun from(sa: Int) = req.da == 255 || req.da == sa
+    return when (pgn) {
+        65227 -> if (!from(0)) emptyList() else listOf(Frame(at, 65227, 6, 0, 255,
+            if (b67) b(0x00, 0xFF, 0x0C, 0x11, 0x12, 0x03, 0x90, 0x0C, 0x02, 0x01)      // 4364/18 OC 3, 3216/2 OC 1
+            else b(0x00, 0xFF, 0xE7, 0x0A, 0x07, 0x02, 0xB3, 0x0C, 0x10, 0x01)))       // 2791/7 OC 2, 3251/16 OC 1
+        65229 -> if (!from(0)) emptyList() else listOf(Frame(at, 65229, 6, 0, 255, when {
+            !faults -> ByteArray(8)
+            // length, DTC, torque mode, boost 120 kPa, 1,412 rpm, load 41 %, coolant 88 °C, 62 km/h
+            b67 -> b(12, 0x9A, 0x0C, 0x02, 0x04, 0x00, 0x3C, 0x20, 0x2C, 0x29, 0x80, 0x00, 0x3E)
+            else -> b(12, 0xB3, 0x0C, 0x00, 0x02, 0x00, 0x3C, 0x20, 0x2C, 0x29, 0x80, 0x00, 0x3E)
+        }))
+        else -> broadcasts(profile, faults).filter { it.pgn == pgn && from(it.sa) }.distinctBy { it.sa }
+            .map { Frame(at, it.pgn, it.priority, it.sa, 255, it.build(Route.at(at / 1e6), at / 1e6)) }
+    }
+}

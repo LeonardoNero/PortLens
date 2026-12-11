@@ -46,4 +46,11 @@ class SettingsStoreTest {
         assertEquals(4, now.gaugeColumns); assertEquals(listOf("0:110", "11:904"), now.gauges)
         assertEquals(70.0 to 90.5, now.rangeOverrides["VIN1|110"])
     }
+
+    @Test fun requestsOnByDefaultAndPersistOff() = runBlocking {
+        val s = store()
+        assertTrue(s.settings.first().allowRequests)
+        s.update { it.copy(allowRequests = false) }
+        assertEquals(false, s.settings.first().allowRequests)
+    }
 }

@@ -23,6 +23,8 @@ data class Settings(
     val keepScreenOn: Boolean = true,
     val showNa: Boolean = false,
     val highlightChanged: Boolean = true,
+    /** Diagnostic requests (PGN 59904 from SA 249) for previous codes, freeze frames and IDs. */
+    val allowRequests: Boolean = true,
     val gaugeColumns: Int = 3,
     /** Picked gauges as "sa:spn", in display order. Empty means the default set. */
     val gauges: List<String> = emptyList(),
@@ -53,6 +55,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         val keepOn = booleanPreferencesKey("keep_screen_on")
         val showNa = booleanPreferencesKey("show_na")
         val highlight = booleanPreferencesKey("highlight_changed")
+        val allowRequests = booleanPreferencesKey("allow_requests")
         val columns = intPreferencesKey("gauge_columns")
         val gauges = stringPreferencesKey("gauges")
         val overrides = stringPreferencesKey("range_overrides")
@@ -74,6 +77,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
             keepScreenOn = p[K.keepOn] ?: d.keepScreenOn,
             showNa = p[K.showNa] ?: d.showNa,
             highlightChanged = p[K.highlight] ?: d.highlightChanged,
+            allowRequests = p[K.allowRequests] ?: d.allowRequests,
             gaugeColumns = p[K.columns]?.coerceIn(2, 4) ?: d.gaugeColumns,
             gauges = p[K.gauges]?.split(',')?.filter { it.isNotBlank() } ?: d.gauges,
             rangeOverrides = decodeOverrides(p[K.overrides]),
@@ -93,6 +97,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         this[K.keepOn] = s.keepScreenOn
         this[K.showNa] = s.showNa
         this[K.highlight] = s.highlightChanged
+        this[K.allowRequests] = s.allowRequests
         this[K.columns] = s.gaugeColumns
         this[K.gauges] = s.gauges.joinToString(",")
         this[K.overrides] = encodeOverrides(s.rangeOverrides)

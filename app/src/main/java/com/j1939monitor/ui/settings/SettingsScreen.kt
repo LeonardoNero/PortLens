@@ -67,6 +67,7 @@ private fun rows(): List<Row> = buildList {
         add(Choice(p.label, if (p == BusProfile.IH_CE_B67) "DPF and SCR, NOx sensors" else "EGR and DPF, no SCR", { it.profile == p }, { it.copy(profile = p) }))
     }
     add(Toggle("Fault scenario", "Adds an aftertreatment code and a silent body controller", { it.faultScenario }, { s, v -> s.copy(faultScenario = v) }))
+    add(Toggle("Allow diagnostic requests", "Reads previous codes, freeze frames and IDs. Sent from address 249, no confirmation", { it.allowRequests }, { s, v -> s.copy(allowRequests = v) }))
     add(Header(SettingsGroup.DISPLAY))
     add(Toggle("US units", "°F, psi, mph, gal", { it.usUnits }, { s, v -> s.copy(usUnits = v) }))
     add(Toggle("Keep screen on", "", { it.keepScreenOn }, { s, v -> s.copy(keepScreenOn = v) }))
