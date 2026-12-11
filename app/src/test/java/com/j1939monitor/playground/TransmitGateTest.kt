@@ -59,4 +59,17 @@ class TransmitGateTest {
         assertTrue(tight.loosens(safe.copy(needParkBrake = false)))
         assertTrue(safe.copy(armRequired = false).anyLockOff)
     }
+
+    @Test fun destinationInPgnLowByteStillBlocked() {
+        // XBR (1024) and TSC1 (0) written with a destination address in the PGN's low byte.
+        refused(gate.check(Frame(0, 1024 + 3, 3, 249, 3, ByteArray(8)), safe, true, false, parked), "brakes")
+        refused(gate.check(Frame(0, 3, 3, 249, 0, ByteArray(8)), safe, true, false, parked), "tsc1")
+    }
+
+    @Test fun outOfRangeFieldsRefused() {
+        refused(gate.check(Frame(0, 65280, 6, 300, 255, ByteArray(8)), safe, true, false, parked), "address")
+        refused(gate.check(Frame(0, 65280, 6, 249, 256, ByteArray(8)), safe, true, false, parked), "address")
+        refused(gate.check(Frame(0, 65280, 9, 249, 255, ByteArray(8)), safe, true, false, parked), "priority")
+        refused(gate.check(Frame(0, 0x40000, 6, 249, 255, ByteArray(8)), safe, true, false, parked), "pgn")
+    }
 }

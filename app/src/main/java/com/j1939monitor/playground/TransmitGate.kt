@@ -35,7 +35,13 @@ class TransmitGate(private val clockMs: () -> Long = System::currentTimeMillis) 
         if (replaying) return no("Transmit is off during a replay")
         if (safety.armRequired && !armed) return no("Not armed: arm transmit for this session first")
         if (f.data.size > 8) return no("Only single frames (up to 8 bytes) can be sent as raw CAN; this message is ${f.data.size} bytes")
-        BlockGroup.of(f.pgn)?.takeIf { it in safety.blocked }?.let { return no("${it.label} is blocked in Playground safety") }
+        if (f.sa !in 0..253) return no("Source address ${f.sa} is out of range (0-253)")
+        if (f.da !in 0..255) return no("Destination address ${f.da} is out of range (0-255)")
+        if (f.priority !in 0..7) return no("Priority ${f.priority} is out of range (0-7)")
+        if (f.pgn !in 0..0x3FFFF) return no("PGN ${f.pgn} is out of range")
+        // PDU1 (PF < 240): the low byte is a destination, so look the group up without it.
+        val group = if ((f.pgn shr 8) and 0xFF < 240) f.pgn and 0x3FF00 else f.pgn
+        BlockGroup.of(group)?.takeIf { it in safety.blocked }?.let { return no("${it.label} is blocked in Playground safety") }
         if (safety.needSpeedZero) {
             val v = ccvs?.speedKmh ?: return no("Road speed unknown (no recent CCVS), so the speed interlock fails")
             if (v >= 1.0) return no("Vehicle is moving (%.0f km/h)".format(v))

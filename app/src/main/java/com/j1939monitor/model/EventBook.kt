@@ -1,6 +1,6 @@
 package com.j1939monitor.model
 
-enum class EventKind(val label: String) { BUS("Bus"), MODULE("Module"), FAULTS("Faults"), ADAPTER("Adapter"), SOURCE("Source") }
+enum class EventKind(val label: String) { BUS("Bus"), MODULE("Module"), FAULTS("Faults"), ADAPTER("Adapter"), SOURCE("Source"), TRANSMIT("Transmit") }
 
 data class BusEvent(val tUs: Long, val kind: EventKind, val text: String, val sa: Int?)
 
@@ -26,6 +26,9 @@ class EventBook(private val cap: Int = 500) {
         list.addFirst(e); fresh += e
         while (list.size > cap) list.removeLast()
     }
+
+    /** A one-off event from outside the books, such as a Playground send. */
+    fun note(tUs: Long, kind: EventKind, text: String) = add(BusEvent(tUs, kind, text, null))
 
     fun source(tUs: Long, label: String) = add(BusEvent(tUs, EventKind.SOURCE, "Connected to $label", null))
 

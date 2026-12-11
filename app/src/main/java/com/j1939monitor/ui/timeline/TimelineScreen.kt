@@ -39,6 +39,7 @@ private fun colorOf(k: EventKind) = when (k) {
     EventKind.FAULTS -> Palette.Amber
     EventKind.ADAPTER -> Palette.Red
     EventKind.SOURCE -> Palette.Accent
+    EventKind.TRANSMIT -> Palette.Amber
 }
 
 @Composable

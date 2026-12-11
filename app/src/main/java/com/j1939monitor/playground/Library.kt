@@ -32,8 +32,9 @@ object Makes {
 object LibraryFile {
     const val MAGIC = "# j1939-library v1"
 
-    fun write(entries: List<LibEntry>, out: Writer) {
+    fun write(entries: List<LibEntry>, out: Writer, keep: List<String> = emptyList()) {
         out.write("$MAGIC\n")
+        keep.forEach { out.write(it); out.write("\n") }
         for (e in entries) {
             out.write(listOf(esc(e.make), e.pgn.toString(), e.sa.toString(), esc(e.name), esc(e.notes), esc(e.bits),
                 e.data.joinToString("") { "%02X".format(it) }, if (e.confirmed) "confirmed" else "unconfirmed").joinToString("\t"))
@@ -41,16 +42,26 @@ object LibraryFile {
         }
     }
 
-    fun read(r: Reader): List<LibEntry> = r.buffered().lineSequence().mapNotNull { line ->
-        if (line.startsWith("#") || line.isBlank()) return@mapNotNull null
+    fun read(r: Reader): List<LibEntry> = readAll(r).first
+
+    /** Entries, plus the lines that could not be read (kept so a save doesn't drop them). */
+    fun readAll(r: Reader): Pair<List<LibEntry>, List<String>> {
+        val bad = mutableListOf<String>()
+        val ok = r.buffered().lineSequence().mapNotNull { line -> parse(line).also { if (it == null && !line.startsWith("#") && line.isNotBlank()) bad += line } }.toList()
+        return ok to bad
+    }
+
+    private fun parse(line: String): LibEntry? {
+        if (line.startsWith("#") || line.isBlank()) return null
         val p = line.split('\t')
-        if (p.size != 8) return@mapNotNull null
+        if (p.size != 8) return null
         val hex = p[6]
-        if (hex.length % 2 != 0 || hex.any { Character.digit(it, 16) < 0 }) return@mapNotNull null
-        LibEntry(unesc(p[0]), p[1].toIntOrNull() ?: return@mapNotNull null, p[2].toIntOrNull() ?: return@mapNotNull null,
-            unesc(p[3]), unesc(p[4]), unesc(p[5]), ByteArray(hex.length / 2) { hex.substring(2 * it, 2 * it + 2).toInt(16).toByte() },
-            p[7] == "confirmed")
-    }.toList()
+        if (hex.length % 2 != 0 || hex.length > 16 || hex.any { Character.digit(it, 16) < 0 }) return null
+        val pgn = p[1].toIntOrNull()?.takeIf { it in 0..0x3FFFF } ?: return null
+        val sa = p[2].toIntOrNull()?.takeIf { it in 0..255 } ?: return null
+        return LibEntry(unesc(p[0]), pgn, sa, unesc(p[3]), unesc(p[4]), unesc(p[5]),
+            ByteArray(hex.length / 2) { hex.substring(2 * it, 2 * it + 2).toInt(16).toByte() }, p[7] == "confirmed")
+    }
 
     private fun esc(s: String) = s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")
     private fun unesc(s: String): String {
@@ -65,11 +76,19 @@ object LibraryFile {
     }
 }
 
-/** The library on disk. Not thread-safe. */
+/** The library on disk. Not thread-safe: call it from one thread (or a single-thread dispatcher). */
 class Library(private val file: File) {
-    var entries: List<LibEntry> = load(); private set
+    var entries: List<LibEntry> = emptyList(); private set
+    /** Lines from the file this version can't read; written back unchanged. */
+    private var unread: List<String> = emptyList()
+    /** Set when the file exists but couldn't be read; saving is then refused so it isn't overwritten. */
+    var loadError: String? = null; private set
 
-    private fun load(): List<LibEntry> = if (file.isFile) runCatching { file.reader().use(LibraryFile::read) }.getOrDefault(emptyList()) else emptyList()
+    init {
+        if (file.exists()) runCatching { file.reader().use(LibraryFile::readAll) }
+            .onSuccess { (ok, bad) -> entries = ok; unread = bad }
+            .onFailure { loadError = it.message ?: it.javaClass.simpleName }
+    }
 
     fun add(e: LibEntry) { entries = entries + e; save() }
     fun remove(e: LibEntry) { entries = entries - e; save() }
@@ -84,9 +103,10 @@ class Library(private val file: File) {
     fun exportTo(f: File) = f.writer().use { LibraryFile.write(entries, it) }
 
     private fun save() {
+        loadError?.let { throw IOException("The library file couldn't be read ($it), so it won't be overwritten") }
         file.parentFile?.mkdirs()
         val tmp = File(file.path + ".tmp")
-        tmp.writer().use { LibraryFile.write(entries, it) }
+        tmp.writer().use { LibraryFile.write(entries, it, unread) }
         if (!tmp.renameTo(file)) { file.delete(); if (!tmp.renameTo(file)) throw IOException("Can't save the library") }
     }
 }

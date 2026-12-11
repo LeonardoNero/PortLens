@@ -57,4 +57,11 @@ class EventBookTest {
         repeat(30) { b.update(it.toLong(), listOf(card(it, true)), faults(), health()) }
         assertEquals(10, b.events.size)
     }
+
+    @Test fun transmitNoteAlwaysRecorded() {
+        val b = EventBook()
+        b.note(5, EventKind.TRANSMIT, "Fired PGN 65280")
+        assertEquals(EventKind.TRANSMIT, b.events.first().kind)
+        assertEquals("Fired PGN 65280", b.drainNew().single().text)
+    }
 }

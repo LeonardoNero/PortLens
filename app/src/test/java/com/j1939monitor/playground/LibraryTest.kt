@@ -1,6 +1,7 @@
 package com.j1939monitor.playground
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -38,5 +39,20 @@ class LibraryTest {
     @Test fun badLinesSkipped() {
         val text = "# j1939-library v1\nnot\tenough\n" + StringWriter().also { LibraryFile.write(listOf(e), it) }.toString().lines().drop(1).joinToString("\n")
         assertEquals(1, LibraryFile.read(StringReader(text)).size)
+    }
+
+    @Test fun unreadableLinesKeptOnSave() {
+        val f = File(tmp.root, "library.tsv")
+        f.writeText("# j1939-library v1\nfuture\tformat\twith\tnine\tfields\tand\tmore\tthan\twe\tknow\n")
+        Library(f).add(e)
+        assertTrue(f.readText().contains("future\tformat"))
+        assertEquals(1, Library(f).entries.size)
+    }
+
+    @Test fun failedLoadRefusesToOverwrite() {
+        val f = File(tmp.root, "library.tsv"); f.mkdirs()   // a directory: reading it fails
+        val lib = Library(f)
+        assertTrue(lib.loadError != null)
+        try { lib.add(e); org.junit.Assert.fail("saved over an unreadable library") } catch (_: java.io.IOException) {}
     }
 }

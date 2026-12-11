@@ -150,7 +150,13 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
     val gateStatus: StateFlow<GateStatus> = _gate.asStateFlow()
     /** Touched only on [busDispatcher]. */
     private val gate = com.j1939monitor.playground.TransmitGate()
-    private val library = com.j1939monitor.playground.Library(java.io.File(app.filesDir, "library.tsv"))
+    /** All library work runs here, one at a time. */
+    private val libDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val library by lazy { com.j1939monitor.playground.Library(java.io.File(app.filesDir, "library.tsv")) }
+    /** The running source's clock, for the transmit gate. Touched only on [busDispatcher]. */
+    private var gateNow: () -> Long = { 0L }
+    /** The running pipeline's event book, so sends always reach the Timeline. Touched only on [busDispatcher]. */
+    private var gateEvents: com.j1939monitor.model.EventBook? = null
     private val _library = MutableStateFlow<List<com.j1939monitor.playground.LibEntry>>(emptyList())
     val libraryEntries: StateFlow<List<com.j1939monitor.playground.LibEntry>> = _library.asStateFlow()
     private val _libMessage = MutableStateFlow<String?>(null)
@@ -220,6 +226,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                         ReplaySource(rec, replayReq.startUs.coerceIn(rec.frames.first().tUs, rec.frames.last().tUs), control)
                     } else SimSource(profile, faults)
                     val nowFn: () -> Long = if (rec != null) ({ control.positionUs.value }) else ({ clock.now(System.nanoTime()) })
+                    withContext(busDispatcher) { gateNow = nowFn; gateEvents = events }
                     if (wasLogging) withContext(busDispatcher) {
                         startWriter(if (rec != null) "Replay started · ${replayReq!!.file.name} at ${clockLabel(replayReq.startUs.coerceIn(rec.frames.first().tUs, rec.frames.last().tUs))}" else "Source · ${sim.label}")
                     }
@@ -367,7 +374,8 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
             val m = model
             val src = frameSource
             val f = com.j1939monitor.bus.Frame(0, pgn, priority, sa, da, data)
-            val now = m?.lastUs ?: 0
+            // The source's clock, not the last frame's time: on a silent bus CCVS must go stale.
+            val now = gateNow()
             val r = gate.check(f, settings.value.safety, _armed.value, _replay.value != null, m?.ccvs(now))
             val why = when {
                 r is com.j1939monitor.playground.GateResult.Refused -> r.reason
@@ -377,17 +385,19 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
             }
             val hex = data.joinToString(" ") { "%02X".format(it) }
             if (why == null) gate.sent()
-            logEvent(if (why == null) "Fired PGN $pgn p$priority SA $sa DA $da [$hex]" else "Fire refused PGN $pgn SA $sa: $why")
+            val text = if (why == null) "Fired PGN $pgn p$priority SA $sa DA $da [$hex]" else "Fire refused PGN $pgn SA $sa: $why"
+            // Always on the Timeline; the tick loop also writes it to the events log when logging is on.
+            gateEvents?.note(now, com.j1939monitor.model.EventKind.TRANSMIT, text) ?: logEvent(text)
             withContext(Dispatchers.Main) { onResult(why) }
         }
     }
 
-    fun loadLibrary() { viewModelScope.launch(Dispatchers.IO) { _library.value = library.entries } }
+    fun loadLibrary() { viewModelScope.launch(libDispatcher) { _library.value = library.entries; library.loadError?.let { _libMessage.value = "Library file couldn't be read ($it); saving is off to protect it" } } }
 
     fun currentMake(): String = com.j1939monitor.playground.Makes.fromVin(vin)
 
     fun saveToLibrary(e: com.j1939monitor.playground.LibEntry, replacing: com.j1939monitor.playground.LibEntry? = null) {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(libDispatcher) {
             runCatching { if (replacing != null) library.replace(replacing, e) else library.add(e) }
                 .onFailure { _libMessage.value = "Couldn't save: ${it.message}" }
             _library.value = library.entries
@@ -395,18 +405,21 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteFromLibrary(e: com.j1939monitor.playground.LibEntry) {
-        viewModelScope.launch(Dispatchers.IO) { runCatching { library.remove(e) }; _library.value = library.entries }
+        viewModelScope.launch(libDispatcher) {
+            runCatching { library.remove(e) }.onFailure { _libMessage.value = "Couldn't delete: ${it.message}" }
+            _library.value = library.entries
+        }
     }
 
     /** Writes the library to a file for sharing and returns it. */
-    suspend fun exportLibrary(): java.io.File = withContext(Dispatchers.IO) {
+    suspend fun exportLibrary(): java.io.File = withContext(libDispatcher) {
         val dir = java.io.File(getApplication<Application>().filesDir, "exports").apply { mkdirs() }
         java.io.File(dir, "j1939_library.tsv").also { library.exportTo(it) }
     }
 
     fun importLibrary(uri: android.net.Uri) {
         val app = getApplication<Application>()
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(libDispatcher) {
             _libMessage.value = runCatching {
                 val tmp = java.io.File(app.cacheDir, "lib_import.tsv")
                 (app.contentResolver.openInputStream(uri) ?: throw java.io.IOException("Can't open the file")).use { i -> tmp.outputStream().use { i.copyTo(it) } }
@@ -420,7 +433,10 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
     fun saveSafety(new: com.j1939monitor.playground.Safety) {
         val old = settings.value.safety
         updateSettings { it.copy(safety = new) }
-        if (old != new) viewModelScope.launch(busDispatcher) { logEvent("Playground safety changed: ${new.encode()}") }
+        if (old != new) viewModelScope.launch(busDispatcher) {
+            val text = "Playground safety changed: ${new.encode()}"
+            gateEvents?.note(gateNow(), com.j1939monitor.model.EventKind.TRANSMIT, text) ?: logEvent(text)
+        }
     }
 
     // ---- Recordings ----
