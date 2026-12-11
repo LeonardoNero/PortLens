@@ -1,5 +1,10 @@
 package com.j1939monitor.ui.faults
 
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.runtime.remember
+import com.j1939monitor.ui.playground.HoldButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +47,8 @@ private val Mono = FontFamily.Monospace
 @Composable
 fun FaultsScreen(state: FaultState?, message: String?, vm: BusViewModel, modifier: Modifier = Modifier) {
     var note by rememberSaveable { mutableStateOf<String?>(null) }
+    var clearFor by remember { mutableStateOf<Int?>(null) }
+    var resetFor by remember { mutableStateOf<Int?>(null) }
     if (state == null) {
         Placeholder(message ?: "Connecting…", if (message == null) "Waiting for the first frames" else "Choose Simulated vehicle in Settings to see data now.", modifier)
         return
@@ -60,14 +67,41 @@ fun FaultsScreen(state: FaultState?, message: String?, vm: BusViewModel, modifie
                 OutlinedButton(onClick = { ask(65227, "previous codes") }) { Text("Read previous codes") }
                 OutlinedButton(onClick = { ask(65229, "freeze frames") }) { Text("Read freeze frames") }
             }
+            OutlinedButton(onClick = { clearFor = 255 }) { Text("Clear all codes…", color = Palette.Red) }
             note?.let { Text(it, color = Palette.TextDim, fontSize = 12.sp) }
         }
         item { Section("Active · ${state.activeCount}") }
         if (state.active.isEmpty()) item { Empty("No active codes") }
-        items(state.active, key = { "a${it.sa}" }) { ModuleBlock(it) }
+        items(state.active, key = { "a${it.sa}" }) { ModuleBlock(it, onClear = { clearFor = it.sa }, onReset = { resetFor = it.sa }) }
         item { Section("Previous · ${state.previousCount}") }
         if (state.previous.isEmpty()) item { Empty("None read yet. Tap Read previous codes.") }
-        items(state.previous, key = { "p${it.sa}" }) { ModuleBlock(it) }
+        items(state.previous, key = { "p${it.sa}" }) { ModuleBlock(it, onClear = { clearFor = it.sa }, onReset = { resetFor = it.sa }) }
+    }
+    clearFor?.let { da ->
+        val who = if (da == 255) "every module" else "${com.j1939monitor.decode.SaNames.name(da)} (SA $da)"
+        AlertDialog(onDismissRequest = { clearFor = null }, title = { Text(if (da == 255) "Clear all codes?" else "Clear codes on $who?") },
+            text = {
+                Text("Sends DM11 and DM3 to $who. Needs Transmit armed, parked, and zero speed.", color = Palette.TextDim)
+            },
+            confirmButton = { HoldButton("Hold 1 s to clear", 1000, Palette.Red) { vm.clearCodes(da) { note = it }; clearFor = null; note = "Clearing codes on $who…" } },
+            dismissButton = { TextButton(onClick = { clearFor = null }) { Text("Cancel") } })
+    }
+    resetFor?.let { da ->
+        var field by remember { mutableStateOf(com.j1939monitor.playground.ResetField.TRIP_1) }
+        AlertDialog(onDismissRequest = { resetFor = null }, title = { Text("Send reset to SA $da?") },
+            text = {
+                Column {
+                    Text("J1939's Reset message (PGN 56832) resets counters, not the module itself; a full reboot is maker-specific. Unconfirmed on your bus.",
+                        color = Palette.TextDim, fontSize = 13.sp)
+                    com.j1939monitor.playground.ResetField.entries.forEach { r ->
+                        Row(Modifier.fillMaxWidth().clickable { field = r }, verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(field == r, { field = r }); Text("${r.label} · SPN ${r.spn}", color = Palette.Text, fontSize = 13.sp)
+                        }
+                    }
+                }
+            },
+            confirmButton = { HoldButton("Hold 1 s to send", 1000, Palette.Red) { vm.sendReset(da, field) { note = it }; resetFor = null } },
+            dismissButton = { TextButton(onClick = { resetFor = null }) { Text("Cancel") } })
     }
 }
 
@@ -90,9 +124,13 @@ private fun LampRow(lamps: Set<String>) {
 @Composable private fun Empty(t: String) = Text(t, color = Palette.TextDim, fontSize = 14.sp, modifier = Modifier.padding(vertical = 6.dp))
 
 @Composable
-private fun ModuleBlock(m: ModuleCodes) {
+private fun ModuleBlock(m: ModuleCodes, onClear: () -> Unit, onReset: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 6.dp).background(Palette.Surface, RoundedCornerShape(12.dp)).padding(12.dp)) {
-        Text("${m.name}  ·  SA ${m.sa}", color = Palette.Text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("${m.name}  ·  SA ${m.sa}", color = Palette.Text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = onClear) { Text("Clear", color = Palette.Red, fontSize = 13.sp) }
+            TextButton(onClick = onReset) { Text("Reset…", color = Palette.TextDim, fontSize = 13.sp) }
+        }
         m.codes.forEach { CodeRow(it) }
     }
 }

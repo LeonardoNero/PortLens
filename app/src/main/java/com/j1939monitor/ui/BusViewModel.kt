@@ -692,6 +692,52 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Clears codes on one module ([da]) or on all (255): DM11 then DM3, from the app's SA 249, after the transmit gate
+     * (armed, parked, zero speed). [onResult] gets a line for the user: refused, or what DM1 still shows 3 s later.
+     */
+    fun clearCodes(da: Int, onResult: (String) -> Unit) {
+        viewModelScope.launch(busDispatcher) {
+            val m = model; val src = frameSource
+            val now = gateNow()
+            val f = com.j1939monitor.bus.Frame(0, 59904, 6, com.j1939monitor.bus.TOOL_SA, da, byteArrayOf())
+            val r = gate.check(f, com.j1939monitor.playground.ClearCodes.safety(settings.value.safety), _armed.value, _replay.value != null, m?.ccvs(now, _phoneSas.value))
+            val who = if (da == 255) "all modules" else "${com.j1939monitor.decode.SaNames.name(da)} (SA $da)"
+            val why = when {
+                r is com.j1939monitor.playground.GateResult.Refused -> r.reason
+                src == null || m == null -> "No data source is running"
+                else -> null
+            }
+            if (why != null) { emuNote("Clear codes refused for $who: $why"); withContext(Dispatchers.Main) { onResult("Not sent: $why") }; return@launch }
+            com.j1939monitor.playground.ClearCodes.PGNS.forEach { pgn -> src!!.request(pgn, da); kotlinx.coroutines.delay(200) }
+            emuNote("Clear codes sent to $who (DM11 + DM3)")
+            kotlinx.coroutines.delay(3000)
+            val left = _faults.value?.active.orEmpty().filter { da == 255 || it.sa == da }.sumOf { it.codes.size }
+            val msg = if (left == 0) "Sent. No active codes from $who now." else "Sent, but $left active code${if (left == 1) "" else "s"} still showing from $who. The module may have refused, or the fault is still present."
+            emuNote("Clear codes result for $who: $msg")
+            withContext(Dispatchers.Main) { onResult(msg) }
+        }
+    }
+
+    /** Sends the J1939 Reset message (PGN 56832) with [field] to module [da], under the same gate as clearing codes. */
+    fun sendReset(da: Int, field: com.j1939monitor.playground.ResetField, onResult: (String) -> Unit) {
+        viewModelScope.launch(busDispatcher) {
+            val m = model; val src = frameSource
+            val now = gateNow()
+            val f = com.j1939monitor.bus.Frame(0, com.j1939monitor.playground.ResetField.PGN, 6, com.j1939monitor.bus.TOOL_SA, da, field.payload())
+            val r = gate.check(f, com.j1939monitor.playground.ClearCodes.safety(settings.value.safety), _armed.value, _replay.value != null, m?.ccvs(now, _phoneSas.value))
+            val why = when {
+                r is com.j1939monitor.playground.GateResult.Refused -> r.reason
+                src == null || m == null -> "No data source is running"
+                !src.send(f) -> "This data source can't send"
+                else -> null
+            }
+            val text = if (why == null) "Reset (${field.label}, SPN ${field.spn}) sent to SA $da" else "Reset refused for SA $da: $why"
+            emuNote(text)
+            withContext(Dispatchers.Main) { onResult(if (why == null) "Sent. Whether the module acts on it is up to its maker." else "Not sent: $why") }
+        }
+    }
+
     fun loadLibrary() { viewModelScope.launch(libDispatcher) { _library.value = library.entries; library.loadError?.let { _libMessage.value = "Library file couldn't be read ($it); saving is off to protect it" } } }
 
     fun currentMake(): String = com.j1939monitor.playground.Makes.fromVin(vin)
