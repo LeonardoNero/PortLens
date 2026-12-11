@@ -34,12 +34,29 @@ class SimTest {
 
     @Test fun faultScenarioSilencesBodyController() {
         val f = simulate(BusProfile.IH_CE_B67, true, 205_000_000, 225_000_000)
-        assertTrue(f.none { it.sa == 33 })
+        assertTrue(f.none { it.sa == 33 && it.pgn != 60928 })   // the one 60928 on SA 33 here is the intruder claiming its address
         assertTrue(f.any { it.sa == 0 && it.pgn == 65226 && parseDm1(it.data).dtcs.isNotEmpty() })
     }
 
     @Test fun simulatedSpeedDecodes() {
         val ccvs = simulate(BusProfile.IH_CE_B67, false, 450_000_000, 450_200_000).first { it.pgn == 65265 }
         assertEquals(90.0, physical(SpnTable.pgns.getValue(65265).spns.first { it.spn == 84 }, ccvs.data)!!, 3.0)
+    }
+
+    @Test fun faultScenarioRaisesHealthEvents() {
+        val m = com.j1939monitor.model.BusModel()
+        m.ingest(simulate(BusProfile.IH_CE_B67, true, 0, 240_000_000))
+        val h = m.health
+        assertEquals(1, h.conflicts.size); assertEquals(33, h.conflicts.single().sa)
+        assertEquals(1, h.lost.size); assertEquals(33, h.lost.single().sa)
+        assertTrue(h.transportAborts >= 1)
+        assertTrue(h.gapsByModule().any { it.sa == 33 })
+    }
+
+    @Test fun noFaultsNoEvents() {
+        val m = com.j1939monitor.model.BusModel()
+        m.ingest(simulate(BusProfile.IH_CE_B67, false, 0, 240_000_000))
+        assertTrue(m.health.conflicts.isEmpty() && m.health.lost.isEmpty())
+        assertEquals(0, m.health.transportAborts); assertEquals(0, m.health.missed())
     }
 }

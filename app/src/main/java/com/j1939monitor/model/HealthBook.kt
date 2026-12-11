@@ -26,6 +26,9 @@ class HealthBook(var gapFactor: Double = 3.0) {
 
     private val streams = mutableMapOf<Pair<Int, Int>, StreamGaps>()
     private val names = mutableMapOf<Int, ByteArray>()
+    /** Last address each NAME claimed, so a cannot-claim (which carries only the NAME) maps back to its address. */
+    private val home = mutableMapOf<String, Int>()
+    private fun key(n: ByteArray) = n.joinToString("") { "%02X".format(it) }
     private val _conflicts = mutableListOf<AddressEvent>()
     private val _lost = mutableListOf<AddressEvent>()
     var transportAborts = 0; private set
@@ -60,7 +63,7 @@ class HealthBook(var gapFactor: Double = 3.0) {
 
     private fun onClaim(f: Frame) {
         if (f.sa == 254) {
-            val sa = names.entries.firstOrNull { it.value.contentEquals(f.data) }?.key ?: 254
+            val sa = home[key(f.data)] ?: 254
             _lost += AddressEvent(f.tUs, sa, "lost", f.data.copyOf(), null, "Module could not claim an address and went silent on SA $sa")
             if (sa != 254) names.remove(sa)
             return
@@ -70,6 +73,7 @@ class HealthBook(var gapFactor: Double = 3.0) {
             _conflicts += AddressEvent(f.tUs, f.sa, "conflict", old, f.data.copyOf(), "The second NAME now holds SA ${f.sa}")
         }
         names[f.sa] = f.data.copyOf()
+        home[key(f.data)] = f.sa
     }
 
     /** Takes one load sample per second of source time; keeps two minutes for the trend line. */
@@ -91,7 +95,7 @@ class HealthBook(var gapFactor: Double = 3.0) {
         .filter { it.gaps > 0 }.sortedByDescending { it.gaps }
 
     fun reset() {
-        streams.clear(); names.clear(); _conflicts.clear(); _lost.clear(); transportAborts = 0
+        streams.clear(); names.clear(); home.clear(); _conflicts.clear(); _lost.clear(); transportAborts = 0
         trend.clear(); lastSampleUs = Long.MIN_VALUE; loadSum = 0.0; samples = 0; loadPeak = 0.0; fpsPeak = 0.0
     }
 
