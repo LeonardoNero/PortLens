@@ -13,7 +13,7 @@ const val MISSING_US = 3_000_000L
 
 fun BusModel.moduleSnapshot(nowUs: Long): List<ModuleCard> {
     val conflicted = health.conflicts.map { it.sa }.toSet()
-    return addrs.values.filter { it.sa != 254 }.map { a ->
+    return addrs.values.filter { it.sa != 254 && it.sa != com.j1939monitor.bus.TOOL_SA }.map { a ->
         val raw = health.holderName(a.sa)
         ModuleCard(
             sa = a.sa, name = SaNames.name(a.sa), present = nowUs - a.last < MISSING_US, lastSeen = a.last,

@@ -52,4 +52,10 @@ class ModuleTest {
         val m = BusModel(); m.ingest(listOf(f(1_000, 60928, 33, 255, name(1)), f(2_000, 60928, 33, 255, name(2))))
         assertTrue(m.moduleSnapshot(3_000).single { it.sa == 33 }.conflict)
     }
+
+    @Test fun appOwnAddressIsNotAModule() {
+        val m = BusModel(); m.ingest(listOf(f(0, 59904, 249, 0), f(1_000, 61444, 0, 255)))
+        assertTrue(m.moduleSnapshot(5_000_000).none { it.sa == 249 })
+        assertEquals(listOf(249 to 0), m.links.links(5_000_000).map { it.from to it.to })
+    }
 }
