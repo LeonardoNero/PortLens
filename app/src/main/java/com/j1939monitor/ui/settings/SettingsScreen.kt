@@ -79,7 +79,17 @@ private fun rows(): List<Row> = buildList {
         add(Choice("$n gauge columns", if (n == 3) "As in the mockup" else "", { it.gaugeColumns == n }, { it.copy(gaugeColumns = n) }))
     }
     add(Action("Reset all seen ranges", "Clears the blue min/max trails on every gauge", { it.resetAllSeen() }))
-    listOf(SettingsGroup.HEALTH, SettingsGroup.PLAYGROUND, SettingsGroup.LIBRARY).forEach {
+    add(Header(SettingsGroup.HEALTH))
+    add(Toggle("Log frames", "Every frame to a CSV file while logging is on", { it.logFrames }, { s, v -> s.copy(logFrames = v) }))
+    add(Toggle("Log events", "Address problems, new codes and source changes to a text file", { it.logEvents }, { s, v -> s.copy(logEvents = v) }))
+    listOf(2.0, 3.0, 5.0).forEach { f ->
+        add(Choice("Missed message at ${f.toInt()}× the normal interval", if (f == 3.0) "Default" else if (f == 2.0) "Stricter" else "Looser", { it.gapFactor == f }, { it.copy(gapFactor = f) }))
+    }
+    listOf(50, 200, 1000).forEach { mb ->
+        add(Choice("Keep up to ${if (mb >= 1000) "1 GB" else "$mb MB"} of logs", "Oldest files are deleted first", { it.maxLogMb == mb }, { it.copy(maxLogMb = mb) }))
+    }
+    add(Note("Log folder: app storage › logs. Use Share on the Health tab to copy files off the phone."))
+    listOf(SettingsGroup.PLAYGROUND, SettingsGroup.LIBRARY).forEach {
         add(Header(it)); add(Note("Arrives in a later build"))
     }
     add(Header(SettingsGroup.ABOUT))

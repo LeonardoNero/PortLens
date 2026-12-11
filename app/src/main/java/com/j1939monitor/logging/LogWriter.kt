@@ -65,7 +65,11 @@ class LogWriter(
         s.write("${f.tUs},${f.priority},${f.pgn},${f.sa},${f.da},${f.data.size},$hex")
     }
 
-    fun event(text: String) = guard { eventsSink?.write("${eventTime.format(Date(clock()))}  $text") }
+    /** Events are rare and matter most after a crash, so each one goes to disk at once. */
+    fun event(text: String) = guard { eventsSink?.let { it.write("${eventTime.format(Date(clock()))}  $text"); it.out?.flush() } }
+
+    /** Pushes buffered frames to disk; the caller does this once per batch. */
+    fun flush() = guard { framesSink?.out?.flush(); eventsSink?.out?.flush() }
 
     fun stop() {
         try { framesSink?.close(); eventsSink?.close() } catch (_: IOException) {}

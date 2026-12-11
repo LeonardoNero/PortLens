@@ -33,6 +33,9 @@ import com.j1939monitor.dash.defaultSelection
 import com.j1939monitor.dash.pickerRows
 import com.j1939monitor.dash.resetSeen
 import com.j1939monitor.decode.Units
+import com.j1939monitor.logging.LogWriter
+import com.j1939monitor.model.HealthState
+import com.j1939monitor.model.healthSnapshot
 import com.j1939monitor.model.FaultState
 import com.j1939monitor.model.LogFilter
 import com.j1939monitor.model.LogRow
@@ -42,6 +45,8 @@ import com.j1939monitor.model.toLogRow
 import com.j1939monitor.bus.FrameSource
 import com.j1939monitor.bus.RequestGate
 import com.j1939monitor.bus.RequestResult
+
+data class LoggingState(val running: Boolean, val startedMs: Long, val files: Int, val bytes: Long, val error: String?)
 
 data class LogState(val rows: List<LogRow>, val buffered: Int)
 
@@ -71,6 +76,17 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
     private val _paused = MutableStateFlow(false)
     val paused: StateFlow<Boolean> = _paused.asStateFlow()
 
+    private val _health = MutableStateFlow<HealthState?>(null)
+    val health: StateFlow<HealthState?> = _health.asStateFlow()
+    private val _logging = MutableStateFlow(LoggingState(false, 0, 0, 0, null))
+    val logging: StateFlow<LoggingState> = _logging.asStateFlow()
+    /** Source time (µs) to a wall-clock label for the current source. */
+    @Volatile var timeLabel: (Long) -> String = { "" }; private set
+    @Volatile var connectedAtMs = 0L; private set
+    private val logDir = java.io.File(app.filesDir, "logs")
+    /** Touched only on [busDispatcher]. */
+    private var writer: LogWriter? = null
+
     /** The running model; touched only on [busDispatcher]. */
     private var model: BusModel? = null
     @Volatile private var vin: String? = null
@@ -92,6 +108,8 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                     _dash.value = null
                     _faults.value = null
                     _log.value = null
+                    _health.value = null
+                    withContext(busDispatcher) { stopWriter("Logging stopped: data source changed") }
                     vin = null
                     frameSource = null
                     if (source != DataSource.SIMULATED) {
@@ -106,11 +124,20 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                         java.time.Instant.ofEpochMilli(startWallMs + tUs / 1000).atZone(java.time.ZoneId.systemDefault())
                             .toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
                     }
+                    timeLabel = clockLabel
+                    connectedAtMs = startWallMs
                     withContext(busDispatcher) { this@BusViewModel.model = model }
+                    var seenConflicts = 0; var seenLost = 0; var seenCodes = emptySet<String>()
                     val sim = SimSource(profile, faults)
                     frameSource = sim
                     coroutineScope {
-                        launch(busDispatcher) { sim.frames().collect { model.ingest(it); clock.onIngest(model.lastUs, System.nanoTime()) } }
+                        launch(busDispatcher) {
+                            sim.frames().collect { batch ->
+                                model.ingest(batch)
+                                clock.onIngest(model.lastUs, System.nanoTime())
+                                writer?.let { w -> batch.forEach(w::frame); w.flush(); checkWriter() }
+                            }
+                        }
                         launch(busDispatcher) {
                             while (true) {
                                 val s = settings.value
@@ -122,6 +149,15 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                                 val keys = picked.ifEmpty { defaultSelection(model) }
                                 _faults.value = model.faultSnapshot(now, s.usUnits, clockLabel)
                                 if (!_paused.value || _log.value == null) _log.value = LogState(model.log.snapshot(logFilter, 300).map { it.toLogRow(0, s.usUnits) }, model.log.size)
+                                model.health.gapFactor = s.gapFactor
+                                val h = model.healthSnapshot(now)
+                                _health.value = h
+                                h.conflicts.drop(seenConflicts).forEach { logEvent("Address conflict on SA ${it.sa} (${clockLabel(it.tUs)})") }
+                                h.lost.drop(seenLost).forEach { logEvent("Address lost: SA ${it.sa} could not claim (${clockLabel(it.tUs)})") }
+                                seenConflicts = h.conflicts.size; seenLost = h.lost.size
+                                val codes = _faults.value?.active.orEmpty().flatMap { m -> m.codes.map { "SA ${m.sa} SPN ${it.spn} FMI ${it.fmi}" } }.toSet()
+                                (codes - seenCodes).forEach { logEvent("New active code: $it") }
+                                seenCodes = codes
                                 _dash.value = DashState(model.dashSnapshot(now, keys, s.usUnits, s.rangeOverrides, snap.vin), picked.isEmpty(), snap.vin)
                                 delay(250)
                             }
@@ -162,6 +198,46 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setPaused(p: Boolean) { _paused.value = p }
+
+    /** Starts or stops writing frames and events to files in the app's logs folder. */
+    fun setLogging(on: Boolean) {
+        val s = settings.value
+        viewModelScope.launch(busDispatcher) {
+            if (!on) { stopWriter(null); return@launch }
+            val w = LogWriter(logDir, s.maxLogMb.toLong() shl 20)
+            w.start(frames = s.logFrames, events = s.logEvents)
+            writer = w
+            w.event("Logging started · ${_live.value?.sourceLabel ?: "no source"}")
+            checkWriter()
+            _logging.value = _logging.value.copy(running = w.running, startedMs = System.currentTimeMillis(), error = w.error)
+        }
+    }
+
+    fun resetHealth() { viewModelScope.launch(busDispatcher) { model?.health?.reset() } }
+
+    /** Every log file in the logs folder, newest first, for sharing. */
+    suspend fun logFiles(): List<java.io.File> = withContext(busDispatcher) {
+        logDir.listFiles { f -> f.name.startsWith("j1939_") }.orEmpty().sortedByDescending { it.lastModified() }
+    }
+
+    private fun logEvent(text: String) { writer?.event(text); checkWriter() }
+
+    private fun checkWriter() {
+        val w = writer ?: return
+        if (w.error != null) { stopWriter("Logging stopped: ${w.error}"); return }
+        val files = w.files
+        _logging.value = _logging.value.copy(files = files.size, bytes = files.sumOf { it.length() })
+    }
+
+    private fun stopWriter(reason: String?) {
+        val w = writer ?: return
+        reason?.let { w.event(it) }
+        w.stop()
+        writer = null
+        _logging.value = _logging.value.copy(running = false, error = w.error?.let { "Logging stopped: $it" } ?: reason?.takeIf { it.contains("source") })
+    }
+
+    override fun onCleared() { writer?.stop() }
 
     fun updateSettings(transform: (Settings) -> Settings) {
         viewModelScope.launch { store.update(transform) }

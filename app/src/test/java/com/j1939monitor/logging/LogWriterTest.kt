@@ -46,4 +46,12 @@ class LogWriterTest {
         w.start(frames = true, events = true); w.frame(frame); w.event("x"); w.stop()
         assertNotNull(w.error)
     }
+
+    @Test fun eventsOnDiskBeforeStop() {
+        val w = LogWriter(tmp.root, 50L shl 20) { t }
+        w.start(frames = true, events = true); w.event("Address lost"); w.frame(frame); w.flush()
+        assertTrue(w.files.single { it.name.endsWith("_events.txt") }.readText().contains("Address lost"))
+        assertEquals(2, w.files.single { it.name.endsWith("_frames.csv") }.readLines().size)
+        w.stop()
+    }
 }
