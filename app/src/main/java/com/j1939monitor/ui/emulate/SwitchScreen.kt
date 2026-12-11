@@ -82,6 +82,7 @@ fun SwitchScreen(vm: BusViewModel, emu: EmuUi, onStart: () -> Unit, modifier: Mo
         Column(modifier.fillMaxSize().padding(12.dp)) {
             EmuCard {
                 Text("Switch panel isn't running", color = Palette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                if (emu.kind == EmuKind.SWITCHES && emu.state is EmuState.Stopped) stateText(emu.state).let { (t, c) -> Text(t, color = Palette.Amber, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)) }
                 Text("Start it on the Module tab: pick Switch panel and an address (for example 33, the body controller), then hold Start.",
                     color = Palette.TextDim, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp))
                 OutlinedButton(onClick = onStart) { Text("Go to Module", color = Palette.Text) }

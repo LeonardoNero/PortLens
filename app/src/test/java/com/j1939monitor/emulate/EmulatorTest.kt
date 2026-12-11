@@ -116,4 +116,12 @@ class EmulatorTest {
         assertTrue(nameLess(nameOf(1), nameOf(2)))
         assertTrue(nameLess(nameOf(0x7FFFFFFFFFFFFFFF), nameOf(-1L)))   // unsigned compare
     }
+
+    @Test fun safetyChangesApplyMidRun() {
+        var safety = Safety(needParkBrake = false)
+        val e = Emulator(Fake(), { safety }); e.start(0); e.tick(CLAIM_WAIT_US + 10_000, true, false, parked)
+        safety = safety.copy(needParkBrake = true)
+        assertTrue(e.tick(1_000_000, true, false, com.j1939monitor.playground.Ccvs(0.0, false)).isEmpty())
+        assertTrue(e.state is EmuState.Stopped)
+    }
 }

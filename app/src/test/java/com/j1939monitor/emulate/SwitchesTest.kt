@@ -76,4 +76,17 @@ class SwitchesTest {
         val f = p.due(0, 1_100_000).single()
         assertEquals(65280, f.pgn); assertEquals(listOf<Byte>(1, 2, 3), f.data.toList())
     }
+
+    @Test fun requestSwitchObeysRequestsSetting() {
+        val p = panel(); p.requestsAllowed = false
+        p.set("read_faults", true, 1_000_000)
+        assertTrue(p.due(0, 5_000_000).isEmpty())
+    }
+
+    @Test fun learnedSwitchKeepsDestination() {
+        val e = com.j1939monitor.playground.LibEntry("Blue Bird", 0xEF00, 23, "Strobe", "", "", byteArrayOf(1), false)
+        val d = learnedSwitch(e, da = 0x21)
+        val p = SwitchPanel(23, listOf(d)); p.set(d.id, true, 1_000_000)
+        assertEquals(0x21, p.due(0, 1_100_000).single().da)
+    }
 }

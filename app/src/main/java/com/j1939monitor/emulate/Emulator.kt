@@ -62,7 +62,8 @@ fun Safety.interlockFailure(ccvs: Ccvs?): String? {
  * Runs one emulated module: claims [EmuSource.sa], then sends the source's frames while every safety holds.
  * Not thread-safe: call it from the bus dispatcher only.
  */
-class Emulator(private val source: EmuSource, private val safety: Safety, private val name: ByteArray = TOOL_NAME) {
+class Emulator(private val source: EmuSource, private val safetyNow: () -> Safety, private val name: ByteArray = TOOL_NAME) {
+    constructor(source: EmuSource, safety: Safety, name: ByteArray = TOOL_NAME) : this(source, { safety }, name)
     var state: EmuState = EmuState.Idle; private set
     private var lastUs = 0L
     private var sent = 0L
@@ -97,6 +98,8 @@ class Emulator(private val source: EmuSource, private val safety: Safety, privat
     fun tick(nowUs: Long, armed: Boolean, replaying: Boolean, ccvs: Ccvs?): List<Frame> {
         val s = state
         if (s !is EmuState.Claiming && s !is EmuState.Running) return emptyList()
+        // Read each tick, so tightening a safety mid-run applies at once.
+        val safety = safetyNow()
         lost?.let { state = EmuState.Stopped(it); return emptyList() }
         when {
             replaying -> { state = EmuState.Stopped("Replay started"); return emptyList() }

@@ -51,11 +51,16 @@ JNIEXPORT jint JNICALL Java_com_j1939monitor_adapter_Rp1210Native_load(JNIEnv *e
 static jint strIoctl(JNIEnv *env, unsigned long id, jstring js) {
     if (!pIoctl) return -1;
     const char *s = (*env)->GetStringUTFChars(env, js, NULL);
+    /* The driver may keep the pointer, so each ioctl keeps one static copy that is replaced, not leaked. */
+    static char *kept[2];
+    int slot = id == IOCTL_SET_DATA_PATH ? 0 : 1;
     char *copy = strdup(s);
     (*env)->ReleaseStringUTFChars(env, js, s);
+    if (!copy) return -4;
     STR_ARG a = { (unsigned char *) copy };
     short r = pIoctl(0, id, &a, NULL);
-    /* The driver may keep the pointer; the copy is deliberately not freed. */
+    free(kept[slot]);
+    kept[slot] = copy;
     return r;
 }
 
@@ -90,6 +95,7 @@ JNIEXPORT jint JNICALL Java_com_j1939monitor_adapter_Rp1210Native_readBatch(JNIE
     if (!pRead) return -1;
     jsize cap = (*env)->GetArrayLength(env, out);
     jbyte *dst = (*env)->GetByteArrayElements(env, out, NULL);
+    if (!dst) return -4;
     char msg[2048];
     jint used = 0, err = 0;
     while (used + 2 + (jint) sizeof msg <= cap) {

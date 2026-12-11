@@ -43,6 +43,8 @@ data class SwitchDef(
     val readOn: Int? = onValue,
     /** Off data for a learned switch, if a "before" was captured. */
     val offData: ByteArray? = null,
+    /** Destination for a learned PDU1 frame. */
+    val da: Int = 255,
 )
 
 enum class ReadState { ON_OK, OFF, MISMATCH, LOCKED, UNKNOWN }
@@ -65,8 +67,8 @@ object Catalog {
 }
 
 /** A Library entry with a name becomes a switch that sends the stored data when on. */
-fun learnedSwitch(e: LibEntry, before: ByteArray? = null) = SwitchDef(
-    "lib:${e.pgn}:${e.sa}:${e.name}", e.name, "flash", null, 1, 0, null, learnedFrom = e, offData = before,
+fun learnedSwitch(e: LibEntry, before: ByteArray? = null, da: Int = 255) = SwitchDef(
+    "lib:${e.pgn}:${e.sa}:${e.name}", e.name, "flash", null, 1, 0, null, learnedFrom = e, offData = before, da = da,
 )
 
 private const val REPEAT_US = 1_000_000L
@@ -81,9 +83,12 @@ class SwitchPanel(override val sa: Int, val defs: List<SwitchDef>) : EmuSource {
 
     fun isOn(id: String) = st[id]?.on == true
 
+    /** Mirrors Settings › Connection › Allow diagnostic requests: when off, request switches do nothing. */
+    @Volatile var requestsAllowed = true
+
     fun set(id: String, on: Boolean, nowUs: Long) {
         val d = defs.firstOrNull { it.id == id } ?: return
-        if (d.blocked) return
+        if (d.blocked || (d.requestPgn != null && !requestsAllowed)) return
         val s = st.getOrPut(id) { St(false, nowUs, null) }
         if (s.on == on && !d.momentary) return
         s.on = on; s.changedUs = nowUs
@@ -93,7 +98,7 @@ class SwitchPanel(override val sa: Int, val defs: List<SwitchDef>) : EmuSource {
 
     private fun frameFor(d: SwitchDef, on: Boolean, t: Long): Frame? {
         d.requestPgn?.let { p -> return if (on) Frame(t, 59904, 6, sa, 255, byteArrayOf(p.toByte(), (p shr 8).toByte(), (p shr 16).toByte())) else null }
-        d.learnedFrom?.let { e -> val data = if (on) e.data else d.offData ?: return null; return Frame(t, e.pgn, 6, sa, 255, data.copyOf()) }
+        d.learnedFrom?.let { e -> val data = if (on) e.data else d.offData ?: return null; return Frame(t, e.pgn, 6, sa, d.da, data.copyOf()) }
         val tx = d.tx ?: return null
         val data = ByteArray(8) { 0xFF.toByte() }
         tx.write(data, if (on) d.onValue else d.offValue)

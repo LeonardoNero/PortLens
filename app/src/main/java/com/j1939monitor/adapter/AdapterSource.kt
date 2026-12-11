@@ -159,7 +159,8 @@ class AdapterSource(private val context: Context, private val mac: String, priva
                         Rp1210Native.hardwareStatus(client)?.let { _status.value = _status.value.copy(hw = HwStatus.from(it)) }
                     }
                     if (out.isNotEmpty()) emit(out.sortedBy { it.tUs })
-                    delay(50)
+                    // A nearly full batch means more is waiting: read again at once.
+                    if (n < buf.size - 4 * 2050) delay(50)
                 }
             } finally {
                 Rp1210Native.disconnect(client)

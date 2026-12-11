@@ -239,6 +239,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                 !canTransmit(src) -> return@launch refuse("No data source that can send. Use the simulator, or connect the adapter")
                 pull && src !is SimSource -> return@launch refuse("Pull works only on the simulator. On a truck, unplug the module first")
                 sa !in 0..253 -> return@launch refuse("Address must be 0 to 253")
+                sa == com.j1939monitor.bus.TOOL_SA -> return@launch refuse("SA 249 is the app's own diagnostic address; pick another")
                 settings.value.safety.armRequired && !_armed.value -> return@launch refuse("Not armed. Arm Transmit in the Playground first")
             }
             val s = settings.value
@@ -263,7 +264,8 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch refuse(if (out is SimSource) "SA $sa is on the bus. Pull it from the simulator, or pick a free address"
                     else "SA $sa is on the bus. Unplug that module first, or pick a free address")
             if (pull) (out as SimSource).pull(sa)
-            val e = com.j1939monitor.emulate.Emulator(source, s.safety)
+            (source as? com.j1939monitor.emulate.SwitchPanel)?.requestsAllowed = s.allowRequests
+            val e = com.j1939monitor.emulate.Emulator(source, { settings.value.safety })
             e.start(gateNow()).forEach { out.send(it) }
             emulator = e; emuSource = source
             _phoneSas.value = setOf(sa)
@@ -285,6 +287,9 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(busDispatcher) {
             val p = emuSource as? com.j1939monitor.emulate.SwitchPanel ?: return@launch
             if (emulator == null) return@launch
+            p.requestsAllowed = settings.value.allowRequests
+            val d0 = p.defs.firstOrNull { it.id == id }
+            if (on && d0?.requestPgn != null && !p.requestsAllowed) { emuNote("Switch ${d0.name} refused: diagnostic requests are off in Settings"); return@launch }
             p.set(id, on, gateNow())
             val d = p.defs.firstOrNull { it.id == id }
             if (d != null) emuNote("Switch ${d.name} ${if (on) "on" else "off"} (SA ${p.sa})")
