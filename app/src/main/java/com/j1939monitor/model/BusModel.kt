@@ -77,6 +77,7 @@ class BusModel(val baud: Int = 250_000) {
     val log = LogBuffer()
     val health = HealthBook()
     val links = LinkBook()
+    val profiler = com.j1939monitor.recording.Profiler()
     var total = 0L; private set
     var lastUs = 0L; private set
 
@@ -87,6 +88,7 @@ class BusModel(val baud: Int = 250_000) {
         log.add(f)
         health.onFrame(f)
         links.onFrame(f)
+        profiler.onFrame(f)
         lastUs = maxOf(lastUs, f.tUs)
         recent.addLast(f.tUs to frameBits(f.data.size))
         trim(lastUs)
