@@ -12,6 +12,8 @@ data class HealthState(
     val fps: Double, val fpsPeak: Double, val total: Long, val nodes: Int,
     val missed: Int, val transportAborts: Int,
     val conflicts: List<AddressEvent>, val lost: List<AddressEvent>, val gaps: List<ModuleGaps>,
+    /** Totals since reset; the lists keep only the last 100. */
+    val conflictTotal: Int = conflicts.size, val lostTotal: Int = lost.size,
 )
 
 /** Bus health counters fed by every frame. Confine to the bus dispatcher. */
@@ -150,5 +152,6 @@ fun BusModel.healthSnapshot(nowUs: Long): HealthState {
         fps = fps, fpsPeak = health.fpsPeak, total = total, nodes = addrs.size,
         missed = health.missed(nowUs), transportAborts = health.transportAborts,
         conflicts = health.conflicts.toList(), lost = health.lost.toList(), gaps = health.gapsByModule(nowUs),
+        conflictTotal = health.conflictCount, lostTotal = health.lostCount,
     )
 }
