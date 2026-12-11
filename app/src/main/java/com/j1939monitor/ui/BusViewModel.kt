@@ -35,6 +35,11 @@ import com.j1939monitor.dash.resetSeen
 import com.j1939monitor.decode.Units
 import com.j1939monitor.logging.LogWriter
 import com.j1939monitor.model.HealthState
+import com.j1939monitor.model.BusEvent
+import com.j1939monitor.model.EventBook
+import com.j1939monitor.model.Link
+import com.j1939monitor.model.ModuleCard
+import com.j1939monitor.model.moduleSnapshot
 import com.j1939monitor.model.healthSnapshot
 import com.j1939monitor.model.FaultState
 import com.j1939monitor.model.LogFilter
@@ -45,6 +50,8 @@ import com.j1939monitor.model.toLogRow
 import com.j1939monitor.bus.FrameSource
 import com.j1939monitor.bus.RequestGate
 import com.j1939monitor.bus.RequestResult
+
+data class ModulesState(val cards: List<ModuleCard>, val links: List<Link>)
 
 data class LoggingState(val running: Boolean, val startedMs: Long, val files: Int, val bytes: Long, val error: String?)
 
@@ -75,6 +82,11 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var logFilter = LogFilter.NONE
     private val _paused = MutableStateFlow(false)
     val paused: StateFlow<Boolean> = _paused.asStateFlow()
+
+    private val _modules = MutableStateFlow<ModulesState?>(null)
+    val modules: StateFlow<ModulesState?> = _modules.asStateFlow()
+    private val _events = MutableStateFlow<List<BusEvent>>(emptyList())
+    val events: StateFlow<List<BusEvent>> = _events.asStateFlow()
 
     private val _health = MutableStateFlow<HealthState?>(null)
     val health: StateFlow<HealthState?> = _health.asStateFlow()
@@ -109,6 +121,8 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                     _faults.value = null
                     _log.value = null
                     _health.value = null
+                    _modules.value = null
+                    _events.value = emptyList()
                     withContext(busDispatcher) { stopWriter("Logging stopped: data source changed") }
                     vin = null
                     frameSource = null
@@ -127,8 +141,9 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                     timeLabel = clockLabel
                     connectedAtMs = startWallMs
                     withContext(busDispatcher) { this@BusViewModel.model = model }
-                    var seenConflicts = 0; var seenLost = 0; var seenCodes = emptySet<String>()
+                    val events = EventBook()
                     val sim = SimSource(profile, faults)
+                    events.source(0, sim.label)
                     frameSource = sim
                     coroutineScope {
                         launch(busDispatcher) {
@@ -152,16 +167,11 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                                 model.health.gapFactor = s.gapFactor
                                 val h = model.healthSnapshot(now)
                                 _health.value = h
-                                // Totals restart at 0 after Reset counters; lists keep only the last 100.
-                                val hb = model.health
-                                if (hb.conflictCount < seenConflicts) seenConflicts = 0
-                                if (hb.lostCount < seenLost) seenLost = 0
-                                h.conflicts.takeLast(hb.conflictCount - seenConflicts).forEach { logEvent("Address conflict on SA ${it.sa} (${clockLabel(it.tUs)}): ${it.after}") }
-                                h.lost.takeLast(hb.lostCount - seenLost).forEach { logEvent("Address lost on SA ${it.sa} (${clockLabel(it.tUs)}): ${it.after}") }
-                                seenConflicts = hb.conflictCount; seenLost = hb.lostCount
-                                val codes = _faults.value?.active.orEmpty().flatMap { m -> m.codes.map { "SA ${m.sa} SPN ${it.spn} FMI ${it.fmi}" } }.toSet()
-                                (codes - seenCodes).forEach { logEvent("New active code: $it") }
-                                seenCodes = codes
+                                val mods = model.moduleSnapshot(now)
+                                _modules.value = ModulesState(mods, model.links.links(now))
+                                events.update(now, mods, _faults.value!!, h)
+                                events.drainNew().forEach { logEvent("[${it.kind.label}] ${clockLabel(it.tUs)}  ${it.text}") }
+                                _events.value = events.events
                                 _dash.value = DashState(model.dashSnapshot(now, keys, s.usUnits, s.rangeOverrides, snap.vin), picked.isEmpty(), snap.vin)
                                 delay(250)
                             }

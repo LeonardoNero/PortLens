@@ -49,6 +49,8 @@ import com.j1939monitor.ui.dash.DashScreen
 import com.j1939monitor.ui.faults.FaultsScreen
 import com.j1939monitor.ui.log.LogScreen
 import com.j1939monitor.ui.health.HealthScreen
+import com.j1939monitor.ui.modules.ModulesScreen
+import com.j1939monitor.ui.timeline.TimelineScreen
 import com.j1939monitor.ui.live.LiveScreen
 import com.j1939monitor.ui.settings.SettingsGroup
 import com.j1939monitor.ui.settings.SettingsScreen
@@ -154,6 +156,8 @@ fun App(vm: BusViewModel = viewModel()) {
                     Screen.DASH -> DashScreen(dash, settings.gaugeColumns, message, vm, mod)
                     Screen.FAULTS -> FaultsScreen(faults, message, vm, mod)
                     Screen.LOG -> LogScreen(vm, message, mod)
+                    Screen.MODULES -> ModulesScreen(vm, message, onShowLog = { f -> vm.setLogFilter(f); vm.setPaused(false); screen = Screen.LOG; lastTab = Screen.LOG }, modifier = mod)
+                    Screen.TIMELINE -> TimelineScreen(vm, onShowLog = { f -> vm.setLogFilter(f); vm.setPaused(false); screen = Screen.LOG; lastTab = Screen.LOG }, modifier = mod)
                     Screen.HEALTH -> HealthScreen(vm, message, onShowLog = { f -> vm.setLogFilter(f); vm.setPaused(false); screen = Screen.LOG; lastTab = Screen.LOG }, modifier = mod)
                     else -> Placeholder(screen.title, "Arrives in build step ${screen.plan}", mod)
                 }
