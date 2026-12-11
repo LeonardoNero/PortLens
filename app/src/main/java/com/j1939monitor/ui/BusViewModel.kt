@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -87,6 +88,8 @@ data class EmuUi(
 
 /** Instrument cluster #1. */
 const val CLUSTER_SA = 23
+
+data class QuitRisk(val connected: Boolean, val emulating: Boolean, val adapterName: String?)
 
 data class LearnUi(
     val step: com.j1939monitor.emulate.LearnStep = com.j1939monitor.emulate.LearnStep.IDLE,
@@ -420,8 +423,31 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
     @OptIn(ExperimentalCoroutinesApi::class)
     private val busDispatcher = Dispatchers.Default.limitedParallelism(1)
 
-    init {
+    /** The data pipeline; cancelling it disconnects the adapter (its flow closes the link in `finally`). */
+    private var pipeline: kotlinx.coroutines.Job? = null
+
+    /** What quitting would interrupt, for the Quit confirmations. */
+    fun quitRisk(): QuitRisk = QuitRisk(
+        connected = (frameSource as? com.j1939monitor.adapter.AdapterSource)?.status?.value?.state == com.j1939monitor.adapter.AdapterStatus.State.CONNECTED,
+        emulating = _emu.value.state.let { it is com.j1939monitor.emulate.EmuState.Running || it is com.j1939monitor.emulate.EmuState.Claiming },
+        adapterName = settings.value.adapterName,
+    )
+
+    /** Stops emulation, disarms, and closes the data source; then [done] runs on the main thread. */
+    fun quit(done: () -> Unit) {
         viewModelScope.launch {
+            withContext(busDispatcher) {
+                if (emulator != null) endEmulation("App quit")
+                _armed.value = false
+                emuNote("App quit; data source closed")
+            }
+            pipeline?.cancelAndJoin()
+            done()
+        }
+    }
+
+    init {
+        pipeline = viewModelScope.launch {
             combine(settings.map { SourceKey(it.source, it.profile, it.faultScenario, it.adapterMac, it.adapterName) }.distinctUntilChanged(), _replayReq, _permTick) { a, r, _ -> a to r }
                 .collectLatest { (t, replayReq) ->
                     val (source, profile, faults, adapterMac, adapterName) = t

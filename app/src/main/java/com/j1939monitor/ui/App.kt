@@ -116,6 +116,32 @@ fun App(vm: BusViewModel = viewModel()) {
     BackHandler(enabled = settingsAt != null || screen in overflow) {
         if (settingsAt != null) settingsAt = null else screen = lastTab
     }
+    // Back from a main tab leaves the app: that is Quit, which disconnects. Ask first when it would cut a link.
+    var quitStep by remember { mutableStateOf(0) }
+    val quitNow = { quitStep = 0; vm.quit { activity?.finishAndRemoveTask() } }
+    val askQuit = { if (vm.quitRisk().let { it.connected || it.emulating }) quitStep = 1 else quitNow() }
+    BackHandler(enabled = settingsAt == null && screen !in overflow) { askQuit() }
+    if (quitStep > 0) {
+        val risk = vm.quitRisk()
+        val second = quitStep == 2
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { quitStep = 0 },
+            title = { Text(when { second -> "Stop emulating and quit?"; risk.emulating -> "The phone is emulating a module"; else -> "Quit and disconnect?" }) },
+            text = {
+                Text(when {
+                    second -> "The module the phone stands in for goes silent on the bus straight away. Other modules may log a fault for it. This is your last chance to cancel."
+                    risk.emulating -> "Quitting stops emulation${if (risk.connected) " and disconnects ${risk.adapterName ?: "the adapter"}" else ""}."
+                    else -> "This disconnects ${risk.adapterName ?: "the adapter"} and closes the app."
+                }, color = Palette.TextDim)
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { if (risk.emulating && !second) quitStep = 2 else quitNow() }) {
+                    Text(if (risk.emulating && !second) "Continue" else "Quit", color = Palette.Red)
+                }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { quitStep = 0 }) { Text("Cancel") } },
+        )
+    }
 
     Scaffold(
         containerColor = Palette.Bg,
@@ -147,6 +173,8 @@ fun App(vm: BusViewModel = viewModel()) {
                             overflow.forEach { s ->
                                 DropdownMenuItem(text = { Text(s.title) }, onClick = { menuOpen = false; screen = s })
                             }
+                            androidx.compose.material3.HorizontalDivider()
+                            DropdownMenuItem(text = { Text("Quit and disconnect", color = Palette.Red) }, onClick = { menuOpen = false; askQuit() })
                         }
                     }
                 }
