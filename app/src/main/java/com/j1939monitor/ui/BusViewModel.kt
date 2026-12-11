@@ -50,6 +50,26 @@ import com.j1939monitor.model.toLogRow
 import com.j1939monitor.bus.FrameSource
 import com.j1939monitor.bus.RequestGate
 import com.j1939monitor.bus.RequestResult
+import com.j1939monitor.recording.Baseline
+import com.j1939monitor.recording.BaselineDiff
+import com.j1939monitor.recording.Recording
+import com.j1939monitor.recording.RecordingFile
+import com.j1939monitor.recording.RecordingWriter
+import com.j1939monitor.recording.ReplayControl
+import com.j1939monitor.recording.ReplaySource
+import com.j1939monitor.recording.diff
+import com.j1939monitor.recording.importRecording
+import kotlinx.coroutines.flow.combine
+
+data class RecordingState(val running: Boolean, val startedMs: Long, val bytes: Long, val marks: Int, val error: String?)
+
+data class RecordingInfo(val file: java.io.File, val startWallMs: Long, val source: String, val bytes: Long)
+
+class ReplayState(val file: java.io.File, val source: String, val firstUs: Long, val lastUs: Long, val marks: List<Pair<Long, String>>, val control: ReplayControl)
+
+data class BaselineState(val name: String, val diff: BaselineDiff?, val error: String?)
+
+private data class ReplayReq(val file: java.io.File, val startUs: Long)
 
 data class ModulesState(val cards: List<ModuleCard>, val links: List<Link>)
 
@@ -96,6 +116,25 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile var timeLabel: (Long) -> String = { "" }; private set
     @Volatile var connectedAtMs = 0L; private set
     private val logDir = java.io.File(app.filesDir, "logs")
+    val recDir = java.io.File(app.filesDir, "recordings")
+    /** Touched only on [busDispatcher]. */
+    private var recorder: RecordingWriter? = null
+    private val _recording = MutableStateFlow(RecordingState(false, 0, 0, 0, null))
+    val recording: StateFlow<RecordingState> = _recording.asStateFlow()
+    private val _recordings = MutableStateFlow<List<RecordingInfo>>(emptyList())
+    val recordings: StateFlow<List<RecordingInfo>> = _recordings.asStateFlow()
+    private val _recMessage = MutableStateFlow<String?>(null)
+    val recMessage: StateFlow<String?> = _recMessage.asStateFlow()
+
+    private val _replayReq = MutableStateFlow<ReplayReq?>(null)
+    private val _replay = MutableStateFlow<ReplayState?>(null)
+    /** Non-null while a recording is replaying; transmit stays disabled then. */
+    val replay: StateFlow<ReplayState?> = _replay.asStateFlow()
+    private var loadedRec: Pair<String, Recording>? = null
+
+    @Volatile private var baseline: Baseline? = null
+    private val _baseline = MutableStateFlow<BaselineState?>(null)
+    val baselineState: StateFlow<BaselineState?> = _baseline.asStateFlow()
     /** Touched only on [busDispatcher]. */
     private var writer: LogWriter? = null
 
@@ -113,9 +152,9 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
-            settings.map { Triple(it.source, it.profile, it.faultScenario) }
-                .distinctUntilChanged()
-                .collectLatest { (source, profile, faults) ->
+            combine(settings.map { Triple(it.source, it.profile, it.faultScenario) }.distinctUntilChanged(), _replayReq) { a, r -> a to r }
+                .collectLatest { (t, replayReq) ->
+                    val (source, profile, faults) = t
                     _live.value = null
                     _dash.value = null
                     _faults.value = null
@@ -123,27 +162,36 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                     _health.value = null
                     _modules.value = null
                     _events.value = emptyList()
-                    withContext(busDispatcher) { stopWriter("Logging stopped: data source changed") }
+                    withContext(busDispatcher) { stopWriter("Logging stopped: data source changed"); stopRecorder() }
                     vin = null
                     frameSource = null
-                    if (source != DataSource.SIMULATED) {
+                    val rec = replayReq?.let { r -> withContext(Dispatchers.IO) { loadRecording(r.file) } }
+                    if (replayReq != null && rec == null) { _replayReq.value = null; return@collectLatest }
+                    if (rec == null) _replay.value = null
+                    if (rec == null && source != DataSource.SIMULATED) {
                         _sourceMessage.value = "Adapter support arrives in the next build."
                         return@collectLatest
                     }
                     _sourceMessage.value = null
                     val model = BusModel()
                     val clock = SourceClock()
-                    val startWallMs = System.currentTimeMillis()
+                    val startWallMs = rec?.startWallMs ?: System.currentTimeMillis()
                     val clockLabel: (Long) -> String = { tUs ->
-                        java.time.Instant.ofEpochMilli(startWallMs + tUs / 1000).atZone(java.time.ZoneId.systemDefault())
+                        if (startWallMs == 0L) "%d:%02d".format(tUs / 60_000_000, tUs / 1_000_000 % 60)
+                        else java.time.Instant.ofEpochMilli(startWallMs + tUs / 1000).atZone(java.time.ZoneId.systemDefault())
                             .toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
                     }
                     timeLabel = clockLabel
                     connectedAtMs = startWallMs
                     withContext(busDispatcher) { this@BusViewModel.model = model }
                     val events = EventBook()
-                    val sim = SimSource(profile, faults)
-                    events.source(0, sim.label)
+                    val control = _replay.value?.takeIf { it.file == replayReq?.file }?.control ?: ReplayControl()
+                    val sim: FrameSource = if (rec != null && replayReq != null) {
+                        _replay.value = ReplayState(replayReq.file, rec.source, rec.frames.first().tUs, rec.frames.last().tUs, rec.marks, control)
+                        ReplaySource(rec, replayReq.startUs.coerceIn(rec.frames.first().tUs, rec.frames.last().tUs), control)
+                    } else SimSource(profile, faults)
+                    val nowFn: () -> Long = if (rec != null) ({ control.positionUs.value }) else ({ clock.now(System.nanoTime()) })
+                    events.source(rec?.let { r -> replayReq!!.startUs.coerceIn(r.frames.first().tUs, r.frames.last().tUs) } ?: 0, sim.label)
                     frameSource = sim
                     coroutineScope {
                         launch(busDispatcher) {
@@ -151,12 +199,14 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                                 model.ingest(batch)
                                 clock.onIngest(model.lastUs, System.nanoTime())
                                 writer?.let { w -> batch.forEach(w::frame); w.flush(); checkWriter() }
+                                recorder?.let { r -> r.frames(batch); r.flush(); checkRecorder() }
                             }
                         }
                         launch(busDispatcher) {
+                            var tick = 0
                             while (true) {
                                 val s = settings.value
-                                val now = clock.now(System.nanoTime())
+                                val now = nowFn()
                                 val snap = model.snapshot(now, sim.label, s.usUnits, s.showNa)
                                 vin = snap.vin
                                 _live.value = snap
@@ -172,6 +222,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                                 events.update(now, mods, _faults.value!!, h)
                                 events.drainNew().forEach { logEvent("[${it.kind.label}] ${clockLabel(it.tUs)}  ${it.text}") }
                                 _events.value = events.events
+                                if (tick++ % 4 == 0) baseline?.let { b -> _baseline.value = BaselineState(b.name, model.diff(b, now), null) }
                                 _dash.value = DashState(model.dashSnapshot(now, keys, s.usUnits, s.rangeOverrides, snap.vin), picked.isEmpty(), snap.vin)
                                 delay(250)
                             }
@@ -252,7 +303,122 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
         _logging.value = _logging.value.copy(running = false, error = w.error?.let { "Logging stopped: $it" } ?: reason?.takeIf { it.contains("source") })
     }
 
-    override fun onCleared() { writer?.stop() }
+    // ---- Recordings ----
+
+    fun refreshRecordings() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _recordings.value = recDir.listFiles { f -> f.name.endsWith(".csv") }.orEmpty().map { f ->
+                var wall = 0L; var src = "Frame log"
+                runCatching {
+                    f.bufferedReader().useLines { ls ->
+                        ls.take(4).forEach { l ->
+                            if (l.startsWith("# start_wall_ms ")) wall = l.substring(16).trim().toLongOrNull() ?: 0
+                            if (l.startsWith("# source ")) src = l.substring(9).trim()
+                        }
+                    }
+                }
+                RecordingInfo(f, wall, src, f.length())
+            }.sortedByDescending { it.file.lastModified() }
+        }
+    }
+
+    fun startRecording() {
+        viewModelScope.launch(busDispatcher) {
+            if (model == null || recorder != null) return@launch
+            val r = RecordingWriter(recDir, _live.value?.sourceLabel ?: "Unknown source")
+            r.start(connectedAtMs)
+            recorder = r
+            _recording.value = RecordingState(r.error == null, System.currentTimeMillis(), r.bytes, 0, r.error)
+            logEvent("Recording started: ${r.file?.name}")
+            checkRecorder()
+        }
+    }
+
+    fun stopRecording() { viewModelScope.launch(busDispatcher) { stopRecorder(); refreshRecordings() } }
+
+    /** Marks the current moment in the recording, e.g. when a fault shows up on the road. */
+    fun mark(text: String) {
+        viewModelScope.launch(busDispatcher) {
+            val r = recorder ?: return@launch
+            r.mark(model?.lastUs ?: 0, text)
+            _recording.value = _recording.value.copy(marks = _recording.value.marks + 1)
+        }
+    }
+
+    private fun checkRecorder() {
+        val r = recorder ?: return
+        if (r.error != null) { stopRecorder(); return }
+        _recording.value = _recording.value.copy(bytes = r.bytes)
+    }
+
+    private fun stopRecorder() {
+        val r = recorder ?: return
+        r.stop(); recorder = null
+        logEvent("Recording stopped: ${r.file?.name}")
+        _recording.value = _recording.value.copy(running = false, bytes = r.bytes, error = r.error?.let { "Recording stopped: $it" })
+    }
+
+    fun importFile(uri: android.net.Uri, name: String) {
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            _recMessage.value = "Importing $name…"
+            _recMessage.value = runCatching {
+                val input = app.contentResolver.openInputStream(uri) ?: throw java.io.IOException("Can't open $name")
+                input.bufferedReader().useLines { importRecording(it, recDir, name) }
+            }.fold(
+                { r -> "Imported %,d frames from $name".format(r.frames) + if (r.skipped > 0) " (%,d lines skipped)".format(r.skipped) else "" },
+                { e -> "Import failed: ${e.message}" },
+            )
+            refreshRecordings()
+        }
+    }
+
+    fun deleteRecording(f: java.io.File) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (_replay.value?.file == f) _replayReq.value = null
+            if (settings.value.baselineFile == f.name) setBaseline(null)
+            f.delete(); refreshRecordings()
+        }
+    }
+
+    private fun loadRecording(f: java.io.File): Recording? {
+        loadedRec?.takeIf { it.first == f.path }?.let { return it.second }
+        return runCatching { RecordingFile.read(f) }
+            .onFailure { _recMessage.value = "Couldn't open ${f.name}: ${it.message}" }
+            .getOrNull()?.takeIf { it.frames.isNotEmpty() }
+            ?.also { loadedRec = f.path to it }
+    }
+
+    // ---- Replay ----
+
+    fun replay(f: java.io.File) { _replayReq.value = ReplayReq(f, Long.MIN_VALUE) }
+
+    /** Jumps to [tUs]; the panes start over from there with a fresh model. */
+    fun seek(tUs: Long) { _replayReq.value?.let { _replayReq.value = it.copy(startUs = tUs) } }
+
+    fun backToLive() { _replayReq.value = null }
+
+    // ---- Baseline ----
+
+    fun setBaseline(f: java.io.File?) = updateSettings { it.copy(baselineFile = f?.name) }
+
+    private fun watchBaseline() {
+        viewModelScope.launch {
+            settings.map { it.baselineFile }.distinctUntilChanged().collectLatest { name ->
+                baseline = null
+                if (name == null) { _baseline.value = null; return@collectLatest }
+                _baseline.value = BaselineState(name, null, null)
+                val b = withContext(Dispatchers.IO) {
+                    runCatching { Baseline.from(name, RecordingFile.read(java.io.File(recDir, name)).frames) }
+                }
+                b.onSuccess { baseline = it }.onFailure { _baseline.value = BaselineState(name, null, "Couldn't read the baseline: ${it.message}") }
+            }
+        }
+    }
+
+    init { watchBaseline() }
+
+    override fun onCleared() { writer?.stop(); recorder?.stop() }
 
     fun updateSettings(transform: (Settings) -> Settings) {
         viewModelScope.launch { store.update(transform) }

@@ -36,6 +36,8 @@ data class Settings(
     val gauges: List<String> = emptyList(),
     /** Normal-range overrides keyed "vin|spn", in metric units. */
     val rangeOverrides: Map<String, Pair<Double, Double>> = emptyMap(),
+    /** File name in the recordings folder used as the known-good baseline. */
+    val baselineFile: String? = null,
 )
 
 internal fun encodeOverrides(m: Map<String, Pair<Double, Double>>): String =
@@ -69,6 +71,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         val columns = intPreferencesKey("gauge_columns")
         val gauges = stringPreferencesKey("gauges")
         val overrides = stringPreferencesKey("range_overrides")
+        val baseline = stringPreferencesKey("baseline_file")
     }
 
     private inline fun <reified E : Enum<E>> Preferences.enumOr(key: Preferences.Key<String>, default: E): E =
@@ -95,6 +98,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
             gaugeColumns = p[K.columns]?.coerceIn(2, 4) ?: d.gaugeColumns,
             gauges = p[K.gauges]?.split(',')?.filter { it.isNotBlank() } ?: d.gauges,
             rangeOverrides = decodeOverrides(p[K.overrides]),
+            baselineFile = p[K.baseline]?.takeIf { it.isNotEmpty() },
         )
     }
 
@@ -119,5 +123,6 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         this[K.columns] = s.gaugeColumns
         this[K.gauges] = s.gauges.joinToString(",")
         this[K.overrides] = encodeOverrides(s.rangeOverrides)
+        if (s.baselineFile == null) remove(K.baseline) else this[K.baseline] = s.baselineFile
     }
 }

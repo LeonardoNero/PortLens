@@ -2,7 +2,8 @@ package com.j1939monitor.recording
 
 import com.j1939monitor.bus.Frame
 
-data class Imported(val frames: List<Frame>, val skipped: Int)
+/** [t0Us] is the first line's absolute time (0 when the log has none); frames are rebased to it. */
+data class Imported(val frames: List<Frame>, val skipped: Int, val t0Us: Long = 0)
 
 /** Reads candump logs (`(sec.usec) can0 ID#DATA` or `can0 ID [n] bytes`). Extended IDs only. */
 object Candump {
@@ -23,7 +24,7 @@ object Candump {
             val base = t0 ?: tAbs.also { t0 = it }
             out += tp.onFrame(Frame.fromCanId(tAbs - base, id, data))
         }
-        return Imported(out, skipped)
+        return Imported(out, skipped, t0 ?: 0)
     }
 
     private fun parseLine(line: String, n: Long): Triple<Long, Int, ByteArray>? {

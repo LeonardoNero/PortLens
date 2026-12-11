@@ -80,12 +80,13 @@ class RecordingWriter(private val dir: File, private val source: String, private
     var bytes = 0L; private set
     var error: String? = null; private set
 
-    fun start(): File {
+    /** [startWallMs] is the wall time of source time 0, so replays show the original clock. */
+    fun start(startWallMs: Long = clock()): File {
         val f = File(dir, "rec_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(clock()))}.csv")
         file = f
         guard {
             if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Can't create the recordings folder ${dir.path}")
-            out = f.bufferedWriter().also { w -> RecordingFile.header(clock(), source).let { w.write(it); bytes += it.length } }
+            out = f.bufferedWriter().also { w -> RecordingFile.header(startWallMs, source).let { w.write(it); bytes += it.length } }
         }
         return f
     }

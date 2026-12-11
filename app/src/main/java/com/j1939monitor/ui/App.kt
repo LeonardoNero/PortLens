@@ -49,6 +49,9 @@ import com.j1939monitor.ui.dash.DashScreen
 import com.j1939monitor.ui.faults.FaultsScreen
 import com.j1939monitor.ui.log.LogScreen
 import com.j1939monitor.ui.health.HealthScreen
+import com.j1939monitor.ui.recordings.RecordingsScreen
+import com.j1939monitor.ui.recordings.ReplayBanner
+import com.j1939monitor.ui.baseline.BaselineScreen
 import com.j1939monitor.ui.modules.ModulesScreen
 import com.j1939monitor.ui.timeline.TimelineScreen
 import com.j1939monitor.ui.live.LiveScreen
@@ -144,7 +147,10 @@ fun App(vm: BusViewModel = viewModel()) {
             }
         },
     ) { pad ->
-        val mod = Modifier.padding(pad).fillMaxSize()
+        val replayNow by vm.replay.collectAsStateWithLifecycle()
+        val r = replayNow
+        val mod = if (r != null) Modifier.padding(pad).padding(top = 92.dp).fillMaxSize() else Modifier.padding(pad).fillMaxSize()
+        if (r != null && settingsAt == null) Box(Modifier.padding(pad)) { ReplayBanner(r, vm.timeLabel, vm::seek, vm::backToLive) }
         val at = settingsAt
         if (at != null) {
             SettingsScreen(at, vm, mod)
@@ -158,6 +164,8 @@ fun App(vm: BusViewModel = viewModel()) {
                     Screen.LOG -> LogScreen(vm, message, mod)
                     Screen.MODULES -> ModulesScreen(vm, message, onShowLog = { f -> vm.setLogFilter(f); vm.setPaused(false); screen = Screen.LOG; lastTab = Screen.LOG }, modifier = mod)
                     Screen.TIMELINE -> TimelineScreen(vm, onShowLog = { f -> vm.setLogFilter(f); vm.setPaused(false); screen = Screen.LOG; lastTab = Screen.LOG }, modifier = mod)
+                    Screen.RECORDINGS -> RecordingsScreen(vm, mod)
+                    Screen.BASELINE -> BaselineScreen(vm, mod)
                     Screen.HEALTH -> HealthScreen(vm, message, onShowLog = { f -> vm.setLogFilter(f); vm.setPaused(false); screen = Screen.LOG; lastTab = Screen.LOG }, modifier = mod)
                     else -> Placeholder(screen.title, "Arrives in build step ${screen.plan}", mod)
                 }

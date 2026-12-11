@@ -62,4 +62,13 @@ class SettingsStoreTest {
         val r = s.settings.first()
         assertEquals(false, r.logFrames); assertEquals(2.0, r.gapFactor, 0.0); assertEquals(200, r.maxLogMb)
     }
+
+    @Test fun baselineFileRoundTrip() = runBlocking {
+        val s = store()
+        assertEquals(null, s.settings.first().baselineFile)
+        s.update { it.copy(baselineFile = "rec_20261211_093000.csv") }
+        assertEquals("rec_20261211_093000.csv", s.settings.first().baselineFile)
+        s.update { it.copy(baselineFile = null) }
+        assertEquals(null, s.settings.first().baselineFile)
+    }
 }
