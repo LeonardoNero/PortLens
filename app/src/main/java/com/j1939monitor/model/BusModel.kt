@@ -76,6 +76,7 @@ class BusModel(val baud: Int = 250_000) {
     val faults = FaultBook()
     val log = LogBuffer()
     val health = HealthBook()
+    val links = LinkBook()
     var total = 0L; private set
     var lastUs = 0L; private set
 
@@ -85,6 +86,7 @@ class BusModel(val baud: Int = 250_000) {
         total++
         log.add(f)
         health.onFrame(f)
+        links.onFrame(f)
         lastUs = maxOf(lastUs, f.tUs)
         recent.addLast(f.tUs to frameBits(f.data.size))
         trim(lastUs)

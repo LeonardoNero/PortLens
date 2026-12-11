@@ -69,6 +69,9 @@ class HealthBook(var gapFactor: Double = 3.0) {
         s.lastUs = f.tUs
     }
 
+    /** The NAME currently holding [sa], as last claimed. */
+    fun holderName(sa: Int): ByteArray? = holders[sa]?.name
+
     private fun <T> ArrayDeque<T>.push(e: T) { addLast(e); while (size > MAX_EVENTS) removeFirst() }
 
     /** J1939-81: the lower 64-bit NAME (little-endian on the wire) wins an address. */
