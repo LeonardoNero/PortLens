@@ -74,6 +74,7 @@ class BusModel(val baud: Int = 250_000) {
     val dm1: Map<Int, Dm1> get() = _dm1
     val texts: Map<Pair<Int, Int>, String> get() = _texts
     val faults = FaultBook()
+    val log = LogBuffer()
     var total = 0L; private set
     var lastUs = 0L; private set
 
@@ -81,6 +82,7 @@ class BusModel(val baud: Int = 250_000) {
 
     private fun ingestOne(f: Frame) {
         total++
+        log.add(f)
         lastUs = maxOf(lastUs, f.tUs)
         recent.addLast(f.tUs to frameBits(f.data.size))
         trim(lastUs)
