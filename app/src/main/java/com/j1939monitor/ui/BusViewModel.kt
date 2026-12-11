@@ -51,6 +51,7 @@ import com.j1939monitor.bus.FrameSource
 import com.j1939monitor.bus.RequestGate
 import com.j1939monitor.bus.RequestResult
 import com.j1939monitor.recording.Baseline
+import com.j1939monitor.playground.ccvs
 import com.j1939monitor.recording.BaselineDiff
 import com.j1939monitor.recording.Recording
 import com.j1939monitor.recording.RecordingFile
@@ -70,6 +71,11 @@ class ReplayState(val file: java.io.File, val source: String, val firstUs: Long,
 data class BaselineState(val name: String, val diff: BaselineDiff?, val error: String?)
 
 private data class ReplayReq(val file: java.io.File, val startUs: Long)
+
+data class CaptureState(val running: Boolean, val learning: Boolean, val events: List<com.j1939monitor.playground.CaptureEvent>)
+
+/** Live interlock inputs and whether the source can send at all. */
+data class GateStatus(val ccvs: com.j1939monitor.playground.Ccvs?, val canSend: Boolean)
 
 data class ModulesState(val cards: List<ModuleCard>, val links: List<Link>)
 
@@ -132,6 +138,24 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
     val replay: StateFlow<ReplayState?> = _replay.asStateFlow()
     private var loadedRec: Pair<String, Recording>? = null
 
+    // ---- Playground ----
+    private val _armed = MutableStateFlow(false)
+    /** Armed for this session only; cleared on every source change and never stored. */
+    val armed: StateFlow<Boolean> = _armed.asStateFlow()
+    /** Touched only on [busDispatcher]. */
+    private val capture = com.j1939monitor.playground.CaptureBook()
+    private val _capture = MutableStateFlow(CaptureState(false, false, emptyList()))
+    val captureState: StateFlow<CaptureState> = _capture.asStateFlow()
+    private val _gate = MutableStateFlow(GateStatus(null, false))
+    val gateStatus: StateFlow<GateStatus> = _gate.asStateFlow()
+    /** Touched only on [busDispatcher]. */
+    private val gate = com.j1939monitor.playground.TransmitGate()
+    private val library = com.j1939monitor.playground.Library(java.io.File(app.filesDir, "library.tsv"))
+    private val _library = MutableStateFlow<List<com.j1939monitor.playground.LibEntry>>(emptyList())
+    val libraryEntries: StateFlow<List<com.j1939monitor.playground.LibEntry>> = _library.asStateFlow()
+    private val _libMessage = MutableStateFlow<String?>(null)
+    val libMessage: StateFlow<String?> = _libMessage.asStateFlow()
+
     @Volatile private var baseline: Baseline? = null
     private val _baseline = MutableStateFlow<BaselineState?>(null)
     val baselineState: StateFlow<BaselineState?> = _baseline.asStateFlow()
@@ -168,6 +192,8 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     vin = null
                     frameSource = null
+                    _armed.value = false
+                    withContext(busDispatcher) { capture.stop(); _capture.value = CaptureState(false, false, emptyList()) }
                     val rec = replayReq?.let { r -> withContext(Dispatchers.IO) { loadRecording(r.file) } }
                     if (replayReq != null && rec == null) { _replayReq.value = null; return@collectLatest }
                     if (rec == null) _replay.value = null
@@ -203,6 +229,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                         launch(busDispatcher) {
                             sim.frames().collect { batch ->
                                 model.ingest(batch)
+                                if (capture.running) batch.forEach(capture::onFrame)
                                 clock.onIngest(model.lastUs, System.nanoTime())
                                 writer?.let { w -> batch.forEach(w::frame); w.flush(); checkWriter() }
                                 recorder?.let { r -> r.frames(batch); r.flush(); checkRecorder() }
@@ -228,6 +255,8 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                                 events.update(now, mods, _faults.value!!, h)
                                 events.drainNew().forEach { logEvent("[${it.kind.label}] ${clockLabel(it.tUs)}  ${it.text}") }
                                 _events.value = events.events
+                                if (capture.running || _capture.value.running) _capture.value = CaptureState(capture.running, capture.learning(now), capture.events)
+                                _gate.value = GateStatus(model.ccvs(now), rec == null && frameSource is SimSource)
                                 if (tick++ % 4 == 0) baseline?.let { b -> _baseline.value = BaselineState(b.name, model.diff(b, now), null) }
                                 _dash.value = DashState(model.dashSnapshot(now, keys, s.usUnits, s.rangeOverrides, snap.vin), picked.isEmpty(), snap.vin)
                                 delay(250)
@@ -312,6 +341,86 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
         w.stop()
         writer = null
         _logging.value = _logging.value.copy(running = false, error = w.error?.let { "Logging stopped: $it" } ?: reason?.takeIf { it.contains("source") })
+    }
+
+    // ---- Playground ----
+
+    fun setArmed(on: Boolean) { _armed.value = on && _replay.value == null && frameSource != null }
+
+    fun startCapture() { viewModelScope.launch(busDispatcher) { val m = model ?: return@launch; capture.start(m.lastUs); _capture.value = CaptureState(true, true, emptyList()) } }
+
+    fun stopCapture() { viewModelScope.launch(busDispatcher) { capture.stop(); _capture.value = _capture.value.copy(running = false, learning = false) } }
+
+    fun markCapture(text: String) {
+        viewModelScope.launch(busDispatcher) {
+            if (!capture.running) return@launch
+            capture.mark(model?.lastUs ?: 0, text); _capture.value = _capture.value.copy(events = capture.events)
+        }
+    }
+
+    /**
+     * Fires one frame through the transmit gate. [onResult] gets null when it went out, else why not.
+     * The hold-to-confirm happens in the UI before this is called.
+     */
+    fun fire(pgn: Int, priority: Int, sa: Int, da: Int, data: ByteArray, onResult: (String?) -> Unit) {
+        viewModelScope.launch(busDispatcher) {
+            val m = model
+            val src = frameSource
+            val f = com.j1939monitor.bus.Frame(0, pgn, priority, sa, da, data)
+            val now = m?.lastUs ?: 0
+            val r = gate.check(f, settings.value.safety, _armed.value, _replay.value != null, m?.ccvs(now))
+            val why = when {
+                r is com.j1939monitor.playground.GateResult.Refused -> r.reason
+                src == null || m == null -> "No data source is running"
+                !src.send(f) -> "This data source can't send"
+                else -> null
+            }
+            val hex = data.joinToString(" ") { "%02X".format(it) }
+            if (why == null) gate.sent()
+            logEvent(if (why == null) "Fired PGN $pgn p$priority SA $sa DA $da [$hex]" else "Fire refused PGN $pgn SA $sa: $why")
+            withContext(Dispatchers.Main) { onResult(why) }
+        }
+    }
+
+    fun loadLibrary() { viewModelScope.launch(Dispatchers.IO) { _library.value = library.entries } }
+
+    fun currentMake(): String = com.j1939monitor.playground.Makes.fromVin(vin)
+
+    fun saveToLibrary(e: com.j1939monitor.playground.LibEntry, replacing: com.j1939monitor.playground.LibEntry? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { if (replacing != null) library.replace(replacing, e) else library.add(e) }
+                .onFailure { _libMessage.value = "Couldn't save: ${it.message}" }
+            _library.value = library.entries
+        }
+    }
+
+    fun deleteFromLibrary(e: com.j1939monitor.playground.LibEntry) {
+        viewModelScope.launch(Dispatchers.IO) { runCatching { library.remove(e) }; _library.value = library.entries }
+    }
+
+    /** Writes the library to a file for sharing and returns it. */
+    suspend fun exportLibrary(): java.io.File = withContext(Dispatchers.IO) {
+        val dir = java.io.File(getApplication<Application>().filesDir, "exports").apply { mkdirs() }
+        java.io.File(dir, "j1939_library.tsv").also { library.exportTo(it) }
+    }
+
+    fun importLibrary(uri: android.net.Uri) {
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            _libMessage.value = runCatching {
+                val tmp = java.io.File(app.cacheDir, "lib_import.tsv")
+                (app.contentResolver.openInputStream(uri) ?: throw java.io.IOException("Can't open the file")).use { i -> tmp.outputStream().use { i.copyTo(it) } }
+                val n = library.importFrom(tmp); tmp.delete(); "Imported $n new entries"
+            }.getOrElse { "Import failed: ${it.message}" }
+            _library.value = library.entries
+        }
+    }
+
+    /** Saves new safety settings. The caller has already asked twice if [new] loosens safety. */
+    fun saveSafety(new: com.j1939monitor.playground.Safety) {
+        val old = settings.value.safety
+        updateSettings { it.copy(safety = new) }
+        if (old != new) viewModelScope.launch(busDispatcher) { logEvent("Playground safety changed: ${new.encode()}") }
     }
 
     // ---- Recordings ----

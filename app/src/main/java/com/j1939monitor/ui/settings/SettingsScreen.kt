@@ -58,6 +58,7 @@ private data class Choice(val title: String, val sub: String, val selected: (Set
 private data class Note(val text: String) : Row
 private data class Action(val title: String, val sub: String, val run: (BusViewModel) -> Unit) : Row
 private data class Info(val title: String, val value: String) : Row
+private data object SafetyBlock : Row
 
 private fun rows(): List<Row> = buildList {
     add(Header(SettingsGroup.CONNECTION))
@@ -89,9 +90,10 @@ private fun rows(): List<Row> = buildList {
         add(Choice("Keep up to ${if (mb >= 1000) "1 GB" else "$mb MB"} of logs", "Oldest files are deleted first", { it.maxLogMb == mb }, { it.copy(maxLogMb = mb) }))
     }
     add(Note("Log folder: app storage › logs. Use Share on the Health tab to copy files off the phone."))
-    listOf(SettingsGroup.PLAYGROUND, SettingsGroup.LIBRARY).forEach {
-        add(Header(it)); add(Note("Arrives in a later build"))
-    }
+    add(Header(SettingsGroup.PLAYGROUND))
+    add(SafetyBlock)
+    add(Header(SettingsGroup.LIBRARY))
+    add(Note("Labelled messages live on the Playground, grouped by the make from the VIN. Export and Import are there too."))
     add(Header(SettingsGroup.ABOUT))
     add(Info("App version", "0.1.0"))
 }
@@ -148,6 +150,7 @@ fun SettingsScreen(start: SettingsGroup, vm: BusViewModel, modifier: Modifier = 
                     is Note -> Text(r.text, color = Palette.TextDim, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
                     is Action -> SettingRow(r.title, r.sub, onClick = { r.run(vm) }) {}
                     is Info -> SettingRow(r.title, "", onClick = null) { Text(r.value, color = Palette.TextDim) }
+                    SafetyBlock -> com.j1939monitor.ui.playground.SafetySettings(settings.safety, vm::saveSafety)
                 }
             }
         }

@@ -50,6 +50,7 @@ import com.j1939monitor.ui.faults.FaultsScreen
 import com.j1939monitor.ui.log.LogScreen
 import com.j1939monitor.ui.health.HealthScreen
 import com.j1939monitor.ui.recordings.RecordingsScreen
+import com.j1939monitor.ui.playground.PlaygroundScreen
 import com.j1939monitor.ui.recordings.ReplayBanner
 import com.j1939monitor.ui.baseline.BaselineScreen
 import com.j1939monitor.ui.modules.ModulesScreen
@@ -166,6 +167,7 @@ fun App(vm: BusViewModel = viewModel()) {
                     Screen.MODULES -> ModulesScreen(vm, message, onShowLog = { f -> vm.setLogFilter(f); vm.setPaused(false); screen = Screen.LOG; lastTab = Screen.LOG }, modifier = mod)
                     Screen.TIMELINE -> TimelineScreen(vm, onShowLog = { f -> vm.setLogFilter(f); vm.setPaused(false); screen = Screen.LOG; lastTab = Screen.LOG }, modifier = mod)
                     Screen.RECORDINGS -> RecordingsScreen(vm, mod)
+                    Screen.PLAYGROUND -> PlaygroundScreen(vm, onOpenSafety = { settingsAt = SettingsGroup.PLAYGROUND }, modifier = mod)
                     Screen.BASELINE -> BaselineScreen(vm, mod)
                     Screen.HEALTH -> HealthScreen(vm, message, onShowLog = { f -> vm.setLogFilter(f); vm.setPaused(false); screen = Screen.LOG; lastTab = Screen.LOG }, modifier = mod)
                     else -> Placeholder(screen.title, "Arrives in build step ${screen.plan}", mod)
