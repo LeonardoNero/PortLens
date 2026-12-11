@@ -1,0 +1,8 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.superpowers/
+app/src/main/jniLibs/
+app/src/main/assets/nexiq/
