@@ -54,19 +54,19 @@ data class Readback(val text: String, val state: ReadState)
  */
 object Catalog {
     val switches: List<SwitchDef> = listOf(
-        SwitchDef("regen_inhibit", "Regen inhibit", "regen_inhibit", Bits(57344, 40, 2), 1, 0, 0 to Bits(64892, 18, 2)),
+        SwitchDef("regen_inhibit", "Regen inhibit", "dpfx", Bits(57344, 40, 2), 1, 0, 0 to Bits(64892, 18, 2)),
         SwitchDef("force_regen", "Force regen", "regen", Bits(57344, 42, 2), 1, 0, null, momentary = true, guard = true),
         SwitchDef("pto", "PTO enable", "pto", Bits(65264, 48, 2), 1, 0, -1 to Bits(65265, 48, 5), readOn = null),
-        SwitchDef("read_faults", "Read faults", "faults", null, 1, 0, null, momentary = true, requestPgn = 65226),
-        SwitchDef("stop_arm", "Stop arm", "stop_arm", null, 1, 0, null, blocked = true),
-        SwitchDef("crossing_arm", "Crossing arm", "crossing_arm", null, 1, 0, null, blocked = true),
+        SwitchDef("read_faults", "Read faults", "mil", null, 1, 0, null, momentary = true, requestPgn = 65226),
+        SwitchDef("stop_arm", "Stop arm", "stoparm", null, 1, 0, null, blocked = true),
+        SwitchDef("crossing_arm", "Crossing arm", "crossarm", null, 1, 0, null, blocked = true),
         SwitchDef("entry_door", "Entry door", "door", null, 1, 0, null, blocked = true),
     )
 }
 
 /** A Library entry with a name becomes a switch that sends the stored data when on. */
 fun learnedSwitch(e: LibEntry, before: ByteArray? = null) = SwitchDef(
-    "lib:${e.pgn}:${e.sa}:${e.name}", e.name, "learned", null, 1, 0, null, learnedFrom = e, offData = before,
+    "lib:${e.pgn}:${e.sa}:${e.name}", e.name, "flash", null, 1, 0, null, learnedFrom = e, offData = before,
 )
 
 private const val REPEAT_US = 1_000_000L

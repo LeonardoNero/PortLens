@@ -185,5 +185,5 @@ private fun ClusterTab(vm: BusViewModel, modifier: Modifier) {
 
 @Composable
 private fun SwitchesTab(vm: BusViewModel, emu: EmuUi, onStart: () -> Unit, modifier: Modifier) {
-    SwitchPack(emu, onSet = vm::setSwitch, onStart = onStart, modifier = modifier)
+    SwitchScreen(vm, emu, onStart = onStart, modifier = modifier)
 }
