@@ -38,6 +38,7 @@ data class Settings(
     val rangeOverrides: Map<String, Pair<Double, Double>> = emptyMap(),
     /** File name in the recordings folder used as the known-good baseline. */
     val baselineFile: String? = null,
+    val safety: com.j1939monitor.playground.Safety = com.j1939monitor.playground.Safety(),
 )
 
 internal fun encodeOverrides(m: Map<String, Pair<Double, Double>>): String =
@@ -72,6 +73,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         val gauges = stringPreferencesKey("gauges")
         val overrides = stringPreferencesKey("range_overrides")
         val baseline = stringPreferencesKey("baseline_file")
+        val safety = stringPreferencesKey("playground_safety")
     }
 
     private inline fun <reified E : Enum<E>> Preferences.enumOr(key: Preferences.Key<String>, default: E): E =
@@ -99,6 +101,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
             gauges = p[K.gauges]?.split(',')?.filter { it.isNotBlank() } ?: d.gauges,
             rangeOverrides = decodeOverrides(p[K.overrides]),
             baselineFile = p[K.baseline]?.takeIf { it.isNotEmpty() },
+            safety = com.j1939monitor.playground.Safety.decode(p[K.safety]),
         )
     }
 
@@ -124,5 +127,6 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         this[K.gauges] = s.gauges.joinToString(",")
         this[K.overrides] = encodeOverrides(s.rangeOverrides)
         if (s.baselineFile == null) remove(K.baseline) else this[K.baseline] = s.baselineFile
+        this[K.safety] = s.safety.encode()
     }
 }

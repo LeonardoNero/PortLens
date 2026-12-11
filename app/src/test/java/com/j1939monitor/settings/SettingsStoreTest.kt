@@ -71,4 +71,12 @@ class SettingsStoreTest {
         s.update { it.copy(baselineFile = null) }
         assertEquals(null, s.settings.first().baselineFile)
     }
+
+    @Test fun safetyRoundTrip() = runBlocking {
+        val s = store()
+        assertEquals(com.j1939monitor.playground.Safety(), s.settings.first().safety)
+        val loose = com.j1939monitor.playground.Safety(holdRequired = false, rateLimit = false, blocked = setOf(com.j1939monitor.playground.BlockGroup.BRAKES))
+        s.update { it.copy(safety = loose) }
+        assertEquals(loose, s.settings.first().safety)
+    }
 }
