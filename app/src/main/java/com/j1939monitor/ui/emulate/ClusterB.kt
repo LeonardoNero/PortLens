@@ -112,7 +112,7 @@ private fun Speedo(v: ClusterView, binds: Boolean) {
 }
 
 @Composable
-private fun LampGrid(v: ClusterView) {
+internal fun LampGrid(v: ClusterView) {
     Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         v.lamps.chunked(8).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -127,7 +127,7 @@ private fun LampGrid(v: ClusterView) {
 }
 
 @Composable
-private fun Bar(t: Tile, binds: Boolean) {
+internal fun Bar(t: Tile, binds: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(t.label, color = Color(0xFFC9D4DE), fontSize = 12.sp, modifier = Modifier.width(70.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -148,7 +148,7 @@ private fun Bar(t: Tile, binds: Boolean) {
 }
 
 @Composable
-private fun InfoCard(title: String, big: String, line: String, bind: String, bigColor: Color, warn: Boolean, binds: Boolean, modifier: Modifier) {
+internal fun InfoCard(title: String, big: String, line: String, bind: String, bigColor: Color, warn: Boolean, binds: Boolean, modifier: Modifier) {
     Column(modifier.background(if (warn) Color(0xFF2A1D0A) else Palette.Surface, RoundedCornerShape(14.dp))
         .then(if (warn) Modifier.border(1.dp, Color(0xFF6B4A12), RoundedCornerShape(14.dp)) else Modifier).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {

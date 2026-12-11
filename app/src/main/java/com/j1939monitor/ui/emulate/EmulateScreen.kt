@@ -182,7 +182,13 @@ private fun ModuleTab(vm: BusViewModel, emu: EmuUi, onPlayground: () -> Unit, mo
 private fun ClusterTab(vm: BusViewModel, modifier: Modifier) {
     val view by vm.cluster.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
-    ClusterB(view, settings.usUnits, modifier)
+    var full by rememberSaveable { mutableStateOf(false) }
+    Column(modifier) {
+        Text("⛶  Open phone cluster (portrait or landscape)", color = Palette.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.fillMaxWidth().clickable { full = true }.padding(horizontal = 16.dp, vertical = 12.dp))
+        ClusterB(view, settings.usUnits, Modifier.weight(1f))
+    }
+    if (full) PhoneCluster(vm) { full = false }
 }
 
 @Composable

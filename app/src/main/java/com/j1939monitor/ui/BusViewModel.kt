@@ -85,6 +85,9 @@ data class EmuUi(
     val message: String? = null,
 )
 
+/** Instrument cluster #1. */
+const val CLUSTER_SA = 23
+
 data class LearnUi(
     val step: com.j1939monitor.emulate.LearnStep = com.j1939monitor.emulate.LearnStep.IDLE,
     val candidates: List<com.j1939monitor.emulate.LearnCandidate> = emptyList(),
@@ -289,6 +292,22 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
         emulator = null
         _phoneSas.value = emptySet()
         _emu.value = _emu.value.copy(state = e.state, pulled = false)
+    }
+
+    /**
+     * The phone stands in for the instrument cluster (SA 23): it replays the cluster's own messages from the newest
+     * recording that has them, or generates them from the profile. The usual gates and interlocks apply.
+     */
+    fun startClusterStandIn() {
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                _recordings.value.sortedByDescending { it.startWallMs }.firstOrNull { r ->
+                    loadRecording(r.file)?.frames?.any { it.sa == CLUSTER_SA && it.pgn != 60928 } == true
+                }?.file
+            }
+            if (file != null) startEmulation(EmuKind.RECORDING, CLUSTER_SA, file, false)
+            else startEmulation(EmuKind.PROFILE, CLUSTER_SA, null, false)
+        }
     }
 
     /** Starts emulating one module at [sa]. The UI's 1 s hold comes first. */

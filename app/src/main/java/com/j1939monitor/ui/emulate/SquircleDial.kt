@@ -28,6 +28,17 @@ fun squirclePoint(t: Double, r: Double, n: Double = 4.0): Pair<Double, Double> {
     return (100 + r * k * c) to (100 - r * k * s)
 }
 
+/** A point on the squircle at angle [deg] (0° = right, counter-clockwise), in the same 200×200 box. */
+fun squircleAt(deg: Double, r: Double, n: Double = 4.0): Pair<Double, Double> {
+    val th = Math.toRadians(deg)
+    val c = cos(th); val s = sin(th)
+    val k = 1.0 / (abs(c).pow(n) + abs(s).pow(n)).pow(1.0 / n)
+    return (100 + r * k * c) to (100 - r * k * s)
+}
+
+/** Angle for fraction [f] along a quadrant arc of [span]° centred on [center]°; it fills clockwise. */
+fun quadrantAngle(center: Double, span: Double, f: Double) = center + span / 2 - span * f.coerceIn(0.0, 1.0)
+
 private fun squirclePath(r: Double, from: Double, to: Double, scale: Float, steps: Int = 90): Path = Path().apply {
     for (i in 0..steps) {
         val (x, y) = squirclePoint(from + (to - from) * i / steps, r)
