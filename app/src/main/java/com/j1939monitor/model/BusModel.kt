@@ -135,6 +135,11 @@ class BusModel(val baud: Int = 250_000) {
     fun best(spn: Int): ParamStat? =
         _params.values.filter { it.def.spn == spn && it.cur != null }.maxByOrNull { it.tUs }
 
+    /** Collapses the seen range of one value to its current reading. */
+    fun resetSeen(sa: Int, spn: Int) {
+        _params[sa to spn]?.let { it.min = it.cur; it.max = it.cur }
+    }
+
     fun resetMinMax() {
         _params.values.forEach { it.min = it.cur; it.max = it.cur }
     }
