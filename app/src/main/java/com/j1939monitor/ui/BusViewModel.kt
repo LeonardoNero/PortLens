@@ -33,9 +33,17 @@ import com.j1939monitor.dash.defaultSelection
 import com.j1939monitor.dash.pickerRows
 import com.j1939monitor.dash.resetSeen
 import com.j1939monitor.decode.Units
+import com.j1939monitor.model.FaultState
+import com.j1939monitor.model.LogFilter
+import com.j1939monitor.model.LogRow
+import com.j1939monitor.model.faultSnapshot
+import com.j1939monitor.model.parseFilter
+import com.j1939monitor.model.toLogRow
 import com.j1939monitor.bus.FrameSource
 import com.j1939monitor.bus.RequestGate
 import com.j1939monitor.bus.RequestResult
+
+data class LogState(val rows: List<LogRow>, val buffered: Int)
 
 data class DashState(val gauges: List<GaugeState>, val usingDefault: Boolean, val vin: String?)
 
@@ -49,6 +57,19 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _dash = MutableStateFlow<DashState?>(null)
     val dash: StateFlow<DashState?> = _dash.asStateFlow()
+
+    private val _faults = MutableStateFlow<FaultState?>(null)
+    val faults: StateFlow<FaultState?> = _faults.asStateFlow()
+
+    private val _log = MutableStateFlow<LogState?>(null)
+    val log: StateFlow<LogState?> = _log.asStateFlow()
+    private val _logText = MutableStateFlow("")
+    val logText: StateFlow<String> = _logText.asStateFlow()
+    private val _logError = MutableStateFlow<String?>(null)
+    val logError: StateFlow<String?> = _logError.asStateFlow()
+    @Volatile private var logFilter = LogFilter.NONE
+    private val _paused = MutableStateFlow(false)
+    val paused: StateFlow<Boolean> = _paused.asStateFlow()
 
     /** The running model; touched only on [busDispatcher]. */
     private var model: BusModel? = null
@@ -69,6 +90,8 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                 .collectLatest { (source, profile, faults) ->
                     _live.value = null
                     _dash.value = null
+                    _faults.value = null
+                    _log.value = null
                     vin = null
                     frameSource = null
                     if (source != DataSource.SIMULATED) {
@@ -78,6 +101,11 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                     _sourceMessage.value = null
                     val model = BusModel()
                     val clock = SourceClock()
+                    val startWallMs = System.currentTimeMillis()
+                    val clockLabel: (Long) -> String = { tUs ->
+                        java.time.Instant.ofEpochMilli(startWallMs + tUs / 1000).atZone(java.time.ZoneId.systemDefault())
+                            .toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"))
+                    }
                     withContext(busDispatcher) { this@BusViewModel.model = model }
                     val sim = SimSource(profile, faults)
                     frameSource = sim
@@ -92,6 +120,8 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                                 _live.value = snap
                                 val picked = s.gauges.mapNotNull(GaugeKey::decode)
                                 val keys = picked.ifEmpty { defaultSelection(model) }
+                                _faults.value = model.faultSnapshot(now, s.usUnits, clockLabel)
+                                if (!_paused.value) _log.value = LogState(model.log.snapshot(logFilter, 300).map { it.toLogRow(0, s.usUnits) }, model.log.size)
                                 _dash.value = DashState(model.dashSnapshot(now, keys, s.usUnits, s.rangeOverrides, snap.vin), picked.isEmpty(), snap.vin)
                                 delay(250)
                             }
@@ -122,6 +152,16 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Asks [da] (255 = every module) for [pgn]. Harmless reads only: no arming or confirmation (Daniel). */
     fun request(pgn: Int, da: Int = 255): RequestResult = RequestGate(settings.value.allowRequests).send(frameSource, pgn, da)
+
+    /** Applies log filter [text]; a bad filter keeps the last good one and shows why. */
+    fun setLogFilter(text: String) {
+        _logText.value = text
+        runCatching { parseFilter(text) }
+            .onSuccess { logFilter = it; _logError.value = null }
+            .onFailure { _logError.value = it.message }
+    }
+
+    fun setPaused(p: Boolean) { _paused.value = p }
 
     fun updateSettings(transform: (Settings) -> Settings) {
         viewModelScope.launch { store.update(transform) }

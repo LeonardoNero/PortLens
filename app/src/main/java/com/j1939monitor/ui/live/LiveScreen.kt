@@ -2,6 +2,7 @@ package com.j1939monitor.ui.live
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -75,7 +76,7 @@ internal fun filterModules(modules: List<ModuleRow>, q: String): List<ModuleRow>
 }
 
 @Composable
-fun LiveScreen(snap: LiveSnapshot?, message: String?, highlightChanged: Boolean, modifier: Modifier = Modifier) {
+fun LiveScreen(snap: LiveSnapshot?, message: String?, highlightChanged: Boolean, modifier: Modifier = Modifier, onFilterLog: (String) -> Unit = {}) {
     // Saved state sits above the empty check so a source restart (null snapshot) never drops it.
     var query by rememberSaveable { mutableStateOf("") }
     var openModules by rememberSavedSet<Int>()
@@ -117,6 +118,7 @@ fun LiveScreen(snap: LiveSnapshot?, message: String?, highlightChanged: Boolean,
                         openPgns = if (k in openPgns) openPgns - k else openPgns + k
                     },
                     highlightChanged = highlightChanged,
+                    onFilterLog = onFilterLog,
                 )
             }
         }
@@ -131,10 +133,11 @@ private fun ModuleCard(
     isPgnOpen: (Int) -> Boolean,
     onTogglePgn: (Int) -> Unit,
     highlightChanged: Boolean,
+    onFilterLog: (String) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).background(Palette.Surface, RoundedCornerShape(12.dp))) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClick = onToggle).padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).combinedClickable(onClick = onToggle, onLongClick = { onFilterLog("sa=${m.sa}") }).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(m.sa.toString(), color = Palette.Accent, fontFamily = Mono, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.width(36.dp))
@@ -147,15 +150,15 @@ private fun ModuleCard(
         if (open) {
             m.pgns.forEach { p ->
                 HorizontalDivider(color = Palette.Divider)
-                PgnBlock(p, isPgnOpen(p.pgn), { onTogglePgn(p.pgn) }, highlightChanged)
+                PgnBlock(p, isPgnOpen(p.pgn), { onTogglePgn(p.pgn) }, highlightChanged) { onFilterLog("sa=${m.sa} pgn=${p.pgn}") }
             }
         }
     }
 }
 
 @Composable
-private fun PgnBlock(p: PgnRow, open: Boolean, onToggle: () -> Unit, highlightChanged: Boolean) {
-    Column(Modifier.fillMaxWidth().clickable(enabled = p.spns.isNotEmpty(), onClick = onToggle).padding(horizontal = 12.dp, vertical = 8.dp)) {
+private fun PgnBlock(p: PgnRow, open: Boolean, onToggle: () -> Unit, highlightChanged: Boolean, onLongPress: () -> Unit) {
+    Column(Modifier.fillMaxWidth().combinedClickable(onClick = { if (p.spns.isNotEmpty()) onToggle() }, onLongClick = onLongPress).padding(horizontal = 12.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(p.acronym, color = Palette.Accent, fontFamily = Mono, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(76.dp), maxLines = 1)
             Text(p.name, color = Palette.TextDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))

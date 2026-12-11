@@ -46,6 +46,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.j1939monitor.ui.dash.DashScreen
+import com.j1939monitor.ui.faults.FaultsScreen
+import com.j1939monitor.ui.log.LogScreen
 import com.j1939monitor.ui.live.LiveScreen
 import com.j1939monitor.ui.settings.SettingsGroup
 import com.j1939monitor.ui.settings.SettingsScreen
@@ -79,6 +81,7 @@ fun App(vm: BusViewModel = viewModel()) {
     val live by vm.live.collectAsStateWithLifecycle()
     val message by vm.sourceMessage.collectAsStateWithLifecycle()
     val dash by vm.dash.collectAsStateWithLifecycle()
+    val faults by vm.faults.collectAsStateWithLifecycle()
     var screen by rememberSaveable { mutableStateOf(Screen.LIVE) }
     var lastTab by rememberSaveable { mutableStateOf(Screen.LIVE) }
     var settingsAt by rememberSaveable { mutableStateOf<SettingsGroup?>(null) }
@@ -146,8 +149,10 @@ fun App(vm: BusViewModel = viewModel()) {
             // Keeps each pane's saved UI state (expanded rows, search) while another screen is showing.
             saveable.SaveableStateProvider(screen.name) {
                 when (screen) {
-                    Screen.LIVE -> LiveScreen(live, message, settings.highlightChanged, mod)
+                    Screen.LIVE -> LiveScreen(live, message, settings.highlightChanged, mod) { f -> vm.setLogFilter(f); vm.setPaused(false); screen = Screen.LOG; lastTab = Screen.LOG }
                     Screen.DASH -> DashScreen(dash, settings.gaugeColumns, message, vm, mod)
+                    Screen.FAULTS -> FaultsScreen(faults, message, vm, mod)
+                    Screen.LOG -> LogScreen(vm, message, mod)
                     else -> Placeholder(screen.title, "Arrives in build step ${screen.plan}", mod)
                 }
             }
