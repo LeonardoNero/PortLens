@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.j1939monitor.model.BusModel
 import com.j1939monitor.model.LiveSnapshot
+import com.j1939monitor.model.SourceClock
 import com.j1939monitor.model.snapshot
 import com.j1939monitor.settings.DataSource
 import com.j1939monitor.settings.Settings
@@ -51,13 +52,14 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     _sourceMessage.value = null
                     val model = BusModel()
+                    val clock = SourceClock()
                     val sim = SimSource(profile, faults)
                     coroutineScope {
-                        launch(busDispatcher) { sim.frames().collect { model.ingest(it) } }
+                        launch(busDispatcher) { sim.frames().collect { model.ingest(it); clock.onIngest(model.lastUs, System.nanoTime()) } }
                         launch(busDispatcher) {
                             while (true) {
                                 val s = settings.value
-                                _live.value = model.snapshot(model.lastUs, sim.label, s.usUnits, s.showNa)
+                                _live.value = model.snapshot(clock.now(System.nanoTime()), sim.label, s.usUnits, s.showNa)
                                 delay(250)
                             }
                         }
@@ -67,6 +69,6 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateSettings(transform: (Settings) -> Settings) {
-        viewModelScope.launch { store.save(transform(settings.value)) }
+        viewModelScope.launch { store.update(transform) }
     }
 }

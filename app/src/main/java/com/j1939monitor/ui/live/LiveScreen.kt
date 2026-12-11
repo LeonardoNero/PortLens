@@ -76,15 +76,16 @@ internal fun filterModules(modules: List<ModuleRow>, q: String): List<ModuleRow>
 
 @Composable
 fun LiveScreen(snap: LiveSnapshot?, message: String?, highlightChanged: Boolean, modifier: Modifier = Modifier) {
+    // Saved state sits above the empty check so a source restart (null snapshot) never drops it.
+    var query by rememberSaveable { mutableStateOf("") }
+    var openModules by rememberSavedSet<Int>()
+    var openPgns by rememberSavedSet<Long>()
+    val listState = rememberLazyListState()
     if (snap == null) {
         Placeholder(message ?: "Connecting…", if (message == null) "Waiting for the first frames" else "Choose Simulated vehicle in Settings to see data now.", modifier)
         return
     }
-    val listState = rememberLazyListState()
     val compact by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 48 } }
-    var query by rememberSaveable { mutableStateOf("") }
-    var openModules by rememberSavedSet<Int>()
-    var openPgns by rememberSavedSet<Long>()
     val searching = query.isNotBlank()
     val modules = filterModules(snap.modules, query)
 

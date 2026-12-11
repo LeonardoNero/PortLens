@@ -1,6 +1,8 @@
 package com.j1939monitor.settings
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -22,9 +24,11 @@ data class Settings(
     val highlightChanged: Boolean = true,
 )
 
-private val Context.dataStore by preferencesDataStore(name = "settings")
+val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
-class SettingsStore(private val context: Context) {
+class SettingsStore(private val dataStore: DataStore<Preferences>) {
+    constructor(context: Context) : this(context.settingsDataStore)
+
     private object K {
         val source = stringPreferencesKey("source")
         val profile = stringPreferencesKey("profile")
@@ -38,9 +42,12 @@ class SettingsStore(private val context: Context) {
     private inline fun <reified E : Enum<E>> Preferences.enumOr(key: Preferences.Key<String>, default: E): E =
         this[key]?.let { v -> enumValues<E>().firstOrNull { it.name == v } } ?: default
 
-    val settings: Flow<Settings> = context.dataStore.data.map { p ->
+    val settings: Flow<Settings> = dataStore.data.map { it.toSettings() }
+
+    private fun Preferences.toSettings(): Settings {
+        val p = this
         val d = Settings()
-        Settings(
+        return Settings(
             source = p.enumOr(K.source, d.source),
             profile = p.enumOr(K.profile, d.profile),
             faultScenario = p[K.faults] ?: d.faultScenario,
@@ -51,15 +58,18 @@ class SettingsStore(private val context: Context) {
         )
     }
 
-    suspend fun save(s: Settings) {
-        context.dataStore.edit { p ->
-            p[K.source] = s.source.name
-            p[K.profile] = s.profile.name
-            p[K.faults] = s.faultScenario
-            p[K.us] = s.usUnits
-            p[K.keepOn] = s.keepScreenOn
-            p[K.showNa] = s.showNa
-            p[K.highlight] = s.highlightChanged
-        }
+    /** Applies [transform] to the stored settings in one atomic edit, so quick taps never undo each other. */
+    suspend fun update(transform: (Settings) -> Settings) {
+        dataStore.edit { p -> p.write(transform(p.toSettings())) }
+    }
+
+    private fun MutablePreferences.write(s: Settings) {
+        this[K.source] = s.source.name
+        this[K.profile] = s.profile.name
+        this[K.faults] = s.faultScenario
+        this[K.us] = s.usUnits
+        this[K.keepOn] = s.keepScreenOn
+        this[K.showNa] = s.showNa
+        this[K.highlight] = s.highlightChanged
     }
 }
