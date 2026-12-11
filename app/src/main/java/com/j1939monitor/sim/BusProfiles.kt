@@ -114,8 +114,8 @@ fun simulate(profile: BusProfile, faults: Boolean, fromUs: Long, toUs: Long): Li
 }
 
 /**
- * Faults scenario, once per route loop while the body controller (SA 33) is silent:
- * another module claims SA 33 (conflict), the body controller gives up with a cannot-claim from SA 254 (lost),
+ * Faults scenario, once per route loop: another module (higher NAME) claims the body controller's SA 33,
+ * the body controller defends it with its own claim, the intruder gives up with a cannot-claim from SA 254,
  * then the engine aborts a transport session.
  */
 private fun healthEvents(fromUs: Long, toUs: Long): List<Frame> {
@@ -125,9 +125,10 @@ private fun healthEvents(fromUs: Long, toUs: Long): List<Frame> {
     while (k * loopUs < toUs) {
         val base = k * loopUs
         listOf(
-            Frame(base + 210_000_000, 60928, 6, 33, 255, name(18, 33, 0x0BEEF)),
-            Frame(base + 212_000_000, 60928, 6, 254, 255, name(18, 33, 0x00D12)),
-            Frame(base + 214_000_000, 60416, 7, 0, 33, byteArrayOf(-1, 3, -1, -1, -1, 0xE3.toByte(), 0xFE.toByte(), 0)),
+            Frame(base + 300_000_000, 60928, 6, 33, 255, name(18, 33, 0x0BEEF)),
+            Frame(base + 300_250_000, 60928, 6, 33, 255, name(18, 33, 0x00D12)),
+            Frame(base + 300_500_000, 60928, 6, 254, 255, name(18, 33, 0x0BEEF)),
+            Frame(base + 310_000_000, 60416, 7, 0, 33, byteArrayOf(-1, 3, -1, -1, -1, 0xE3.toByte(), 0xFE.toByte(), 0)),
         ).filter { it.tUs in fromUs until toUs }.forEach { out += it }
         k++
     }

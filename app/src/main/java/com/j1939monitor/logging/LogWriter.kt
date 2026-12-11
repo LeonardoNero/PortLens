@@ -71,8 +71,11 @@ class LogWriter(
     /** Pushes buffered frames to disk; the caller does this once per batch. */
     fun flush() = guard { framesSink?.out?.flush(); eventsSink?.out?.flush() }
 
+    /** Closes each file on its own, so a failure closing one (disk full) still closes the other. */
     fun stop() {
-        try { framesSink?.close(); eventsSink?.close() } catch (_: IOException) {}
+        for (s in listOfNotNull(framesSink, eventsSink)) {
+            try { s.close() } catch (e: IOException) { if (error == null) error = e.message ?: "Couldn't close the log" } finally { s.out = null }
+        }
         framesSink = null; eventsSink = null
     }
 

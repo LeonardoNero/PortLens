@@ -152,9 +152,13 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                                 model.health.gapFactor = s.gapFactor
                                 val h = model.healthSnapshot(now)
                                 _health.value = h
-                                h.conflicts.drop(seenConflicts).forEach { logEvent("Address conflict on SA ${it.sa} (${clockLabel(it.tUs)})") }
-                                h.lost.drop(seenLost).forEach { logEvent("Address lost: SA ${it.sa} could not claim (${clockLabel(it.tUs)})") }
-                                seenConflicts = h.conflicts.size; seenLost = h.lost.size
+                                // Totals restart at 0 after Reset counters; lists keep only the last 100.
+                                val hb = model.health
+                                if (hb.conflictCount < seenConflicts) seenConflicts = 0
+                                if (hb.lostCount < seenLost) seenLost = 0
+                                h.conflicts.takeLast(hb.conflictCount - seenConflicts).forEach { logEvent("Address conflict on SA ${it.sa} (${clockLabel(it.tUs)}): ${it.after}") }
+                                h.lost.takeLast(hb.lostCount - seenLost).forEach { logEvent("Address lost on SA ${it.sa} (${clockLabel(it.tUs)}): ${it.after}") }
+                                seenConflicts = hb.conflictCount; seenLost = hb.lostCount
                                 val codes = _faults.value?.active.orEmpty().flatMap { m -> m.codes.map { "SA ${m.sa} SPN ${it.spn} FMI ${it.fmi}" } }.toSet()
                                 (codes - seenCodes).forEach { logEvent("New active code: $it") }
                                 seenCodes = codes
@@ -203,7 +207,8 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
     fun setLogging(on: Boolean) {
         val s = settings.value
         viewModelScope.launch(busDispatcher) {
-            if (!on) { stopWriter(null); return@launch }
+            stopWriter(null)
+            if (!on) return@launch
             val w = LogWriter(logDir, s.maxLogMb.toLong() shl 20)
             w.start(frames = s.logFrames, events = s.logEvents)
             writer = w

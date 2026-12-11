@@ -45,18 +45,19 @@ class SimTest {
 
     @Test fun faultScenarioRaisesHealthEvents() {
         val m = com.j1939monitor.model.BusModel()
-        m.ingest(simulate(BusProfile.IH_CE_B67, true, 0, 240_000_000))
+        m.ingest(simulate(BusProfile.IH_CE_B67, true, 0, 320_000_000))
         val h = m.health
         assertEquals(1, h.conflicts.size); assertEquals(33, h.conflicts.single().sa)
         assertEquals(1, h.lost.size); assertEquals(33, h.lost.single().sa)
+        assertTrue(h.conflicts.single().after.contains("first NAME keeps"))
         assertTrue(h.transportAborts >= 1)
-        assertTrue(h.gapsByModule().any { it.sa == 33 })
+        assertTrue(h.gapsByModule(320_000_000).any { it.sa == 33 })
     }
 
     @Test fun noFaultsNoEvents() {
         val m = com.j1939monitor.model.BusModel()
-        m.ingest(simulate(BusProfile.IH_CE_B67, false, 0, 240_000_000))
+        m.ingest(simulate(BusProfile.IH_CE_B67, false, 0, 320_000_000))
         assertTrue(m.health.conflicts.isEmpty() && m.health.lost.isEmpty())
-        assertEquals(0, m.health.transportAborts); assertEquals(0, m.health.missed())
+        assertEquals(0, m.health.transportAborts); assertEquals(0, m.health.missed(320_000_000))
     }
 }
