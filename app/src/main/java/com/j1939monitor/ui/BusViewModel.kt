@@ -1,6 +1,7 @@
 package com.j1939monitor.ui
 
 import com.j1939monitor.emulate.cluster
+import com.j1939monitor.emulate.recentlyHeard
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -244,7 +245,11 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                     com.j1939monitor.emulate.SwitchPanel(sa, com.j1939monitor.emulate.Catalog.switches + learned)
                 }
             }
-            val sim = frameSource as SimSource
+            // The recording load above suspended: re-check that nothing changed meanwhile.
+            val sim = frameSource as? SimSource
+            if (sim == null || sim !== src || emulator != null || _replay.value != null) return@launch refuse("The data source changed; try again")
+            val m = model
+            if (!pull && m != null && m.recentlyHeard(sa, gateNow())) return@launch refuse("SA $sa is on the bus. Pull it from the simulator, or pick a free address")
             if (pull) sim.pull(sa)
             val e = com.j1939monitor.emulate.Emulator(source, s.safety)
             e.start(gateNow()).forEach { sim.send(it) }
@@ -254,6 +259,12 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                 (source as? com.j1939monitor.emulate.SwitchPanel)?.defs.orEmpty(), emptySet(), emptyMap(), null)
             emuNote("Emulation started: ${source.label}${if (pull) " (pulled from the simulator)" else ""}")
         }
+    }
+
+    /** The app went to the background: nothing keeps sending, and Transmit is disarmed. */
+    fun appLeft() {
+        _armed.value = false
+        viewModelScope.launch(busDispatcher) { endEmulation("App left the screen") }
     }
 
     fun stopEmulation(reason: String = "Stopped by you") { viewModelScope.launch(busDispatcher) { endEmulation(reason) } }
@@ -273,7 +284,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
     private fun emuTick(batch: List<com.j1939monitor.bus.Frame>, now: Long, m: BusModel, replaying: Boolean) {
         val e = emulator ?: return
         batch.forEach(e::onBus)
-        val out = e.tick(now, _armed.value, replaying, m.ccvs(now))
+        val out = e.tick(now, _armed.value, replaying, m.ccvs(now, _phoneSas.value))
         val src = frameSource
         out.forEach { f -> src?.send(f) }
         val st = e.state
@@ -415,7 +426,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                                     _emu.value = _emu.value.copy(readback = p.readback(model, now))
                                 }
                                 _cluster.value = model.cluster(now, _faults.value!!, s.usUnits)
-                                _gate.value = GateStatus(model.ccvs(now), rec == null && frameSource is SimSource)
+                                _gate.value = GateStatus(model.ccvs(now, _phoneSas.value), rec == null && frameSource is SimSource)
                                 if (tick++ % 4 == 0) baseline?.let { b -> _baseline.value = BaselineState(b.name, model.diff(b, now), null) }
                                 _dash.value = DashState(model.dashSnapshot(now, keys, s.usUnits, s.rangeOverrides, snap.vin), picked.isEmpty(), snap.vin)
                                 delay(250)
@@ -528,7 +539,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
             val f = com.j1939monitor.bus.Frame(0, pgn, priority, sa, da, data)
             // The source's clock, not the last frame's time: on a silent bus CCVS must go stale.
             val now = gateNow()
-            val r = gate.check(f, settings.value.safety, _armed.value, _replay.value != null, m?.ccvs(now))
+            val r = gate.check(f, settings.value.safety, _armed.value, _replay.value != null, m?.ccvs(now, _phoneSas.value))
             val why = when {
                 r is com.j1939monitor.playground.GateResult.Refused -> r.reason
                 src == null || m == null -> "No data source is running"

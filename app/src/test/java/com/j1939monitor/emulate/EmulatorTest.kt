@@ -46,7 +46,7 @@ class EmulatorTest {
         val e = Emulator(Fake(), Safety()); e.start(0)
         e.onBus(Frame(50_000, 60928, 6, 23, 255, nameOf(1)))
         assertTrue(e.tick(300_000, true, false, parked).isEmpty())
-        val s = e.state; assertTrue("$s", s is EmuState.Stopped && s.reason.contains("held by another module"))
+        val s = e.state; assertTrue("$s", s is EmuState.Stopped && s.reason.contains("claimed by another module"))
     }
 
     @Test fun backsOffOnTrafficDuringClaim() {
@@ -63,12 +63,24 @@ class EmulatorTest {
         assertTrue(e.state is EmuState.Running)
     }
 
-    @Test fun higherNameYields() {
+    @Test fun anyCompetingClaimStops() {
+        // Review I3: real on-highway NAMEs are higher than ours; we must still back off, never defend.
         val e = Emulator(Fake(), Safety()); e.start(0)
-        e.onBus(Frame(50_000, 60928, 6, 23, 255, nameOf(-1L)))   // all ones: lowest priority
-        val out = e.tick(60_000, true, false, parked)
-        assertEquals(listOf(60928), out.map { it.pgn })   // we defend the address
-        assertTrue(e.state is EmuState.Claiming)
+        e.onBus(Frame(50_000, 60928, 6, 23, 255, nameOf(-1L)))
+        assertTrue(e.tick(60_000, true, false, parked).isEmpty())
+        assertTrue(e.state is EmuState.Stopped)
+        val r = running(Emulator(Fake(), Safety()))
+        r.onBus(Frame(1_000_000, 60928, 6, 23, 255, nameOf(-1L)))
+        assertTrue(r.tick(1_050_000, true, false, parked).isEmpty())
+        assertTrue(r.state is EmuState.Stopped)
+    }
+
+    @Test fun recentlyHeardAddress() {
+        val m = com.j1939monitor.model.BusModel()
+        m.ingest(listOf(Frame(1_000_000, 65280, 6, 33, 255, ByteArray(8))))
+        assertTrue(m.recentlyHeard(33, 3_500_000))
+        assertTrue(!m.recentlyHeard(33, 5_000_000))
+        assertTrue(!m.recentlyHeard(34, 1_100_000))
     }
 
     @Test fun stopsOnInterlock() {

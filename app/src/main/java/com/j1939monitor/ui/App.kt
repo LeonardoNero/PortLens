@@ -98,6 +98,16 @@ fun App(vm: BusViewModel = viewModel()) {
     val saveable = rememberSaveableStateHolder()
 
     val view = LocalView.current
+    // Leaving the app stops emulation and disarms Transmit; a rotation doesn't.
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+    DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP && activity?.isChangingConfigurations != true) vm.appLeft()
+        }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
     DisposableEffect(settings.keepScreenOn) {
         view.keepScreenOn = settings.keepScreenOn
         onDispose { view.keepScreenOn = false }
@@ -154,6 +164,14 @@ fun App(vm: BusViewModel = viewModel()) {
         val r = replayNow
         Column(Modifier.padding(pad).fillMaxSize()) {
         if (r != null && settingsAt == null) ReplayBanner(r, vm.timeLabel, vm::seek, vm::backToLive)
+        // While the phone sends as a module, Stop is on every screen.
+        if (phoneSas.isNotEmpty()) androidx.compose.foundation.layout.Row(
+            Modifier.fillMaxWidth().background(Palette.Amber.copy(alpha = 0.15f)).padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            Text("Phone is sending as SA ${phoneSas.joinToString()}", color = Palette.Amber, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            androidx.compose.material3.TextButton(onClick = { vm.stopEmulation() }) { Text("Stop", color = Palette.Amber) }
+        }
         val mod = Modifier.weight(1f).fillMaxWidth()
         val at = settingsAt
         if (at != null) {

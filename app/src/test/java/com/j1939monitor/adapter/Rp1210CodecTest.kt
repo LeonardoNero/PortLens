@@ -63,4 +63,10 @@ class Rp1210CodecTest {
         assertTrue(s.linkActive); assertTrue(s.traffic); assertTrue(s.busOff)
         assertTrue(!HwStatus.from(b(0x01, 0, 0x01, 0)).busOff)
     }
+
+    @Test fun unwrapStartsAtBase() {
+        // Review I8: a new connection continues from the last time, not from zero.
+        val u = TimestampUnwrap(5_000_000)
+        assertEquals(5_000_000L, u.us(123L)); assertEquals(5_000_100L, u.us(223L))
+    }
 }

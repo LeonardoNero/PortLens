@@ -72,4 +72,12 @@ class TransmitGateTest {
         refused(gate.check(Frame(0, 65280, 9, 249, 255, ByteArray(8)), safe, true, false, parked), "priority")
         refused(gate.check(Frame(0, 0x40000, 6, 249, 255, ByteArray(8)), safe, true, false, parked), "pgn")
     }
+
+    @Test fun ccvsIgnoresExcludedSenders() {
+        // Review I2: the phone's own CCVS must never satisfy the interlock.
+        val m = com.j1939monitor.model.BusModel()
+        m.ingest(listOf(com.j1939monitor.bus.Frame(100_000, 65265, 6, 0, 255, byteArrayOf(-13, 0, 0, 0, 0, 0, 0, 0))))
+        assertEquals(null, m.ccvs(200_000, setOf(0)))
+        assertEquals(true, m.ccvs(200_000)?.parkBrakeSet != null)
+    }
 }

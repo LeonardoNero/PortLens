@@ -86,8 +86,8 @@ class Emulator(private val source: EmuSource, private val safety: Safety, privat
         if (s !is EmuState.Claiming && s !is EmuState.Running) return
         if (f.pgn == 60928) {
             if (f.data.contentEquals(name)) return
-            if (nameLess(f.data, name)) lost = "Address ${source.sa} is held by another module, so emulation backed off"
-            else defend = true
+            // Any other claim for this address means a real module wants it: back off, never fight it.
+            lost = "Address ${source.sa} is claimed by another module, so emulation backed off"
         } else if (s is EmuState.Claiming) {
             lost = "Address ${source.sa} is still in use on the bus, so emulation backed off"
         }
@@ -121,3 +121,7 @@ class Emulator(private val source: EmuSource, private val safety: Safety, privat
         return out
     }
 }
+
+/** True when [sa] sent anything in the last [windowUs]; slow modules can be silent through the claim window. */
+fun com.j1939monitor.model.BusModel.recentlyHeard(sa: Int, nowUs: Long, windowUs: Long = 3_000_000): Boolean =
+    addrs[sa]?.let { nowUs - it.last <= windowUs } == true

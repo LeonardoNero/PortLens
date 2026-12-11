@@ -16,9 +16,9 @@ sealed class GateResult {
 /** CCVS older than this counts as missing. */
 const val CCVS_STALE_US = 1_000_000L
 
-/** The freshest CCVS on the bus, or null when none arrived in the last second. */
-fun BusModel.ccvs(nowUs: Long): Ccvs? {
-    val s = streams.values.filter { it.pgn == 65265 }.maxByOrNull { it.last } ?: return null
+/** The freshest CCVS on the bus, or null when none arrived in the last second. Senders in [exclude] (the phone) don't count. */
+fun BusModel.ccvs(nowUs: Long, exclude: Set<Int> = emptySet()): Ccvs? {
+    val s = streams.values.filter { it.pgn == 65265 && it.sa !in exclude }.maxByOrNull { it.last } ?: return null
     if (nowUs - s.last > CCVS_STALE_US) return null
     val defs = SpnTable.pgns.getValue(65265).spns
     val speed = defs.firstOrNull { it.spn == 84 }?.let { physical(it, s.data) }

@@ -5,8 +5,7 @@ import com.j1939monitor.bus.Frame
 import com.j1939monitor.bus.FrameSource
 import com.j1939monitor.bus.TOOL_SA
 import com.j1939monitor.bus.requestFrame
-import com.j1939monitor.emulate.TOOL_NAME
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -15,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.isActive
 import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -74,27 +74,20 @@ class AdapterSource(private val context: Context, private val mac: String, priva
         return -1
     }
 
-    private fun sendRequest(client: Int, pgn: Int, da: Int): Int {
-        val msg = Rp1210Codec.encode(59904, 6, TOOL_SA, da, byteArrayOf(pgn.toByte(), (pgn shr 8).toByte(), (pgn shr 16).toByte()))
-        var r = Rp1210Native.send(client, msg)
-        if (r != 0) {
-            // Fallback from the design: claim 249 for the moment of the request.
-            Rp1210Native.command(Rp1210Native.CMD_PROTECT_ADDRESS, client, Rp1210Codec.claim(TOOL_SA, TOOL_NAME))
-            r = Rp1210Native.send(client, msg)
-            Rp1210Native.command(Rp1210Native.CMD_RELEASE_ADDRESS, client, byteArrayOf(TOOL_SA.toByte()))
-        }
-        return r
-    }
+    /** Sends one request from SA 249 without claiming it (listen-only: the adapter never claims an address). */
+    private fun sendRequest(client: Int, pgn: Int, da: Int): Int =
+        Rp1210Native.send(client, Rp1210Codec.encode(59904, 6, TOOL_SA, da, byteArrayOf(pgn.toByte(), (pgn shr 8).toByte(), (pgn shr 16).toByte())))
 
     override fun frames(): Flow<List<Frame>> = flow {
         loadDriver()?.let { set(AdapterStatus.State.FAILED, it); while (currentCoroutineContext().isActive) delay(1000) }
         Rp1210Native.setDataPath(dataPath())
         val buf = ByteArray(256 * 1024)
-        val unwrap = TimestampUnwrap()
         var lastUs = 0L
         while (currentCoroutineContext().isActive) {
             val client = connect()
             if (client < 0) { delay(5000); continue }
+            // A fresh unwrap per link: the adapter's counter may restart; time carries on from the last frame.
+            val unwrap = TimestampUnwrap(lastUs)
             try {
                 Rp1210Native.command(Rp1210Native.CMD_ALL_FILTERS_PASS, client, null)
                 _status.value = _status.value.copy(state = AdapterStatus.State.CONNECTED, detail = "Connected to $deviceName",
@@ -137,5 +130,9 @@ class AdapterSource(private val context: Context, private val mac: String, priva
             set(AdapterStatus.State.CONNECTING, "Link lost; reconnecting…")
             delay(2000)
         }
-    }.flowOn(Dispatchers.IO.limitedParallelism(1))
+    }.flowOn(nativeThread).onCompletion { nativeThread.close() }
+
+    /** The driver is called from this one thread only. */
+    private val nativeThread = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "nexiq").apply { isDaemon = true } }
+        .asCoroutineDispatcher()
 }

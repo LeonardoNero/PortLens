@@ -40,7 +40,7 @@ object Rp1210Codec {
 }
 
 /** Turns the adapter's 32-bit microsecond timestamps into time since the first message. */
-class TimestampUnwrap {
+class TimestampUnwrap(private val baseUs: Long = 0) {
     private var first: Long? = null
     private var last = 0L
     private var wraps = 0L
@@ -50,7 +50,7 @@ class TimestampUnwrap {
         if (first == null) { first = r; last = r }
         if (r < last && last - r > 0x8000_0000L) wraps++
         last = r
-        return (wraps shl 32) + r - first!!
+        return baseUs + (wraps shl 32) + r - first!!
     }
 }
 
