@@ -121,7 +121,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                                 val picked = s.gauges.mapNotNull(GaugeKey::decode)
                                 val keys = picked.ifEmpty { defaultSelection(model) }
                                 _faults.value = model.faultSnapshot(now, s.usUnits, clockLabel)
-                                if (!_paused.value) _log.value = LogState(model.log.snapshot(logFilter, 300).map { it.toLogRow(0, s.usUnits) }, model.log.size)
+                                if (!_paused.value || _log.value == null) _log.value = LogState(model.log.snapshot(logFilter, 300).map { it.toLogRow(0, s.usUnits) }, model.log.size)
                                 _dash.value = DashState(model.dashSnapshot(now, keys, s.usUnits, s.rangeOverrides, snap.vin), picked.isEmpty(), snap.vin)
                                 delay(250)
                             }

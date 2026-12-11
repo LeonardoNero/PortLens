@@ -58,4 +58,11 @@ class FaultBookTest {
     @Test fun fmiText() {
         assertTrue(Fmi.text(2).contains("erratic")); assertEquals("FMI 40", Fmi.text(40))
     }
+
+    @Test fun firstSeenKeptWhenCountRises() {
+        val fb = FaultBook(); fb.onDm1(0, dm1Amber3226, 0); fb.onDm1(0, dm1Clear, 5_000_000)
+        fb.onDm1(0, dm1Amber3226.copyOf().also { it[5] = 5 }, 10_000_000)
+        val r = fb.active(10_000_000).single()
+        assertEquals(5, r.dtc.oc); assertEquals(0L, r.firstUs)
+    }
 }

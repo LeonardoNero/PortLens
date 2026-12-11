@@ -22,6 +22,9 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
@@ -46,6 +49,17 @@ fun LogScreen(vm: BusViewModel, message: String?, modifier: Modifier = Modifier)
         Placeholder(message ?: "Connecting…", if (message == null) "Waiting for the first frames" else "Choose Simulated vehicle in Settings to see data now.", modifier)
         return
     }
+    // The list is a sliding window, so reading older rows needs the window held still:
+    // scrolling up away from the bottom pauses it, and scrolling back to the bottom resumes it.
+    var autoPaused by remember { mutableStateOf(false) }
+    var wasScrolling by remember { mutableStateOf(false) }
+    LaunchedEffect(list.isScrollInProgress) {
+        if (list.isScrollInProgress || !wasScrolling) { wasScrolling = list.isScrollInProgress; return@LaunchedEffect }
+        wasScrolling = false
+        val atBottom = !list.canScrollForward
+        if (!atBottom && !paused) { autoPaused = true; vm.setPaused(true) }
+        else if (atBottom && autoPaused) { autoPaused = false; vm.setPaused(false) }
+    }
     LaunchedEffect(s.rows.lastOrNull()?.t, paused) { if (!paused && s.rows.isNotEmpty()) list.scrollToItem(s.rows.size - 1) }
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -55,7 +69,7 @@ fun LogScreen(vm: BusViewModel, message: String?, modifier: Modifier = Modifier)
                 isError = error != null,
                 supportingText = { Text(error ?: "${s.rows.size} shown · ${s.buffered} buffered", fontSize = 12.sp) },
             )
-            IconButton(onClick = { vm.setPaused(!paused) }) {
+            IconButton(onClick = { autoPaused = false; vm.setPaused(!paused) }) {
                 Icon(if (paused) Icons.Filled.PlayArrow else Icons.Filled.Pause, contentDescription = if (paused) "Resume" else "Pause", tint = Palette.Accent)
             }
         }

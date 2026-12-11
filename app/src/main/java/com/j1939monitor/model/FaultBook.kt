@@ -10,8 +10,11 @@ class FaultBook {
     private class ModuleDm1(var tUs: Long, var lamps: Set<String>, var dtcs: List<Dtc>)
 
     private val dm1 = sortedMapOf<Int, ModuleDm1>()
-    private val firstSeen = mutableMapOf<Pair<Int, Dtc>, Long>()
-    private val lastSeen = mutableMapOf<Pair<Int, Dtc>, Long>()
+    /** Keyed by (sa, spn, fmi): the occurrence count rises when a code returns, but it is the same code. */
+    private data class CodeId(val sa: Int, val spn: Int, val fmi: Int)
+    private fun id(sa: Int, d: Dtc) = CodeId(sa, d.spn, d.fmi)
+    private val firstSeen = mutableMapOf<CodeId, Long>()
+    private val lastSeen = mutableMapOf<CodeId, Long>()
     private val dm2 = sortedMapOf<Int, Pair<Long, List<Dtc>>>()
     private val dm4 = sortedMapOf<Int, ByteArray>()
 
@@ -19,8 +22,8 @@ class FaultBook {
         val d = parseDm1(data)
         dm1[sa] = ModuleDm1(tUs, d.lamps, d.dtcs)
         for (c in d.dtcs) {
-            firstSeen.getOrPut(sa to c) { tUs }
-            lastSeen[sa to c] = tUs
+            firstSeen.getOrPut(id(sa, c)) { tUs }
+            lastSeen[id(sa, c)] = tUs
         }
     }
 
@@ -32,7 +35,7 @@ class FaultBook {
 
     fun active(nowUs: Long): List<CodeRow> = dm1.flatMap { (sa, m) ->
         if (!fresh(m, nowUs)) emptyList()
-        else m.dtcs.map { CodeRow(sa, it, m.lamps, firstSeen.getValue(sa to it), lastSeen.getValue(sa to it), true) }
+        else m.dtcs.map { CodeRow(sa, it, m.lamps, firstSeen.getValue(id(sa, it)), lastSeen.getValue(id(sa, it)), true) }
     }
 
     fun previous(): List<CodeRow> = dm2.flatMap { (sa, v) -> v.second.map { CodeRow(sa, it, emptySet(), v.first, v.first, false) } }

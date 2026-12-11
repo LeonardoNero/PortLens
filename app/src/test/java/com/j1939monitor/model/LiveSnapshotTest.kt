@@ -42,4 +42,13 @@ class LiveSnapshotTest {
     @Test fun makeFromVinKnowsWmis() {
         assertEquals("Kenworth", makeFromVin("1XKYD49X0LJ123456")); assertEquals(null, makeFromVin("ZZZ123"))
     }
+
+    @Test fun silentModuleCodesLeaveHeader() {
+        val m = BusModel()
+        m.ingest(listOf(com.j1939monitor.bus.Frame(0, 65226, 6, 0, 255,
+            byteArrayOf(0x04, 0xFF.toByte(), 0x9A.toByte(), 0x0C, 0x02, 0x04, 0xFF.toByte(), 0xFF.toByte()))))
+        assertEquals(1, m.snapshot(1_000_000, "t", false, false).dtcCount)
+        val later = m.snapshot(10_000_000, "t", false, false)
+        assertEquals(0, later.dtcCount); assertTrue(later.lamps.isEmpty())
+    }
 }
