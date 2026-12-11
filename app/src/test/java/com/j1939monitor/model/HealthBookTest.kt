@@ -106,4 +106,10 @@ class HealthBookTest {
         assertEquals(0, m.healthSnapshot(2_000_000).missed)
         assertEquals(1, m.healthSnapshot(5_000_000).missed)
     }
+
+    @Test fun fastStreamBetweenBatchesNotSilent() {
+        val m = BusModel()
+        m.ingest((0 until 50).map { f(it * 10_000L, 61442, 3) })
+        assertEquals(0, m.healthSnapshot(490_000 + 60_000).missed)   // next 50 ms batch not in yet
+    }
 }

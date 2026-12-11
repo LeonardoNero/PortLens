@@ -114,7 +114,7 @@ class HealthBook(var gapFactor: Double = 3.0) {
     val trendLine: List<Float> get() = trend.toList()
 
     /** Gaps so far, plus one for every stream silent longer than a gap right now. */
-    private fun gapsOf(s: StreamGaps, nowUs: Long) = s.gaps + if (s.learnedUs > 0 && nowUs - s.lastUs > gapFactor * s.learnedUs) 1 else 0
+    private fun gapsOf(s: StreamGaps, nowUs: Long) = s.gaps + if (s.learnedUs > 0 && nowUs - s.lastUs > maxOf(gapFactor * s.learnedUs, SILENT_MIN_US.toDouble())) 1 else 0
 
     fun missed(nowUs: Long): Int = streams.values.sumOf { gapsOf(it, nowUs) }
 
@@ -131,6 +131,8 @@ class HealthBook(var gapFactor: Double = 3.0) {
     companion object {
         const val WARMUP = 8; const val TREND = 120; const val MAX_EVENTS = 100
         const val RECENT_US = 10_000_000L
+        /** Frames arrive in 50 ms batches, so "silent now" needs at least this long, whatever the rate. */
+        const val SILENT_MIN_US = 1_000_000L
         /** Requests, ACK, transport and address claims are not periodic, so they never count as missed. */
         val NOT_PERIODIC = setOf(59904, 59392, 60160, 60416, 60928)
     }
