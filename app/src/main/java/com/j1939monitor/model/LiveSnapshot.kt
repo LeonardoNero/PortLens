@@ -49,7 +49,7 @@ private const val CHANGED_WINDOW_US = 1_000_000L
 fun BusModel.snapshot(nowUs: Long, sourceLabel: String, us: Boolean, showNa: Boolean): LiveSnapshot {
     fun valueText(p: ParamStat?): String? {
         p ?: return null
-        val (v, u) = Units.show(p.cur, p.def.unit, p.def.scale, us)
+        val (v, u) = Units.show(p.cur, p.def.unit, 1.0, us)   // header shows whole numbers
         return if (u.isEmpty()) v else "$v $u"
     }
 

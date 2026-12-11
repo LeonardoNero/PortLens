@@ -33,6 +33,12 @@ class LiveSnapshotTest {
         val s = m.snapshot(3_000_000, "", false, false); assertEquals(1, s.dtcCount); assertEquals(setOf("Amber"), s.lamps)
     }
 
+    @Test fun headerValuesAreWholeNumbers() {
+        val m = BusModel(); m.ingest(simulate(BusProfile.IH_CE_B67, false, 440_000_000, 450_000_000))
+        val s = m.snapshot(450_000_000, "", false, false)
+        assertTrue(s.rpm!!.matches(Regex("[0-9,]+ rpm"))); assertTrue(s.speed!!.matches(Regex("[0-9]+ km/h")))
+    }
+
     @Test fun makeFromVinKnowsWmis() {
         assertEquals("Kenworth", makeFromVin("1XKYD49X0LJ123456")); assertEquals(null, makeFromVin("ZZZ123"))
     }
