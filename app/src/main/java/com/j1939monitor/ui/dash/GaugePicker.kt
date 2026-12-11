@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.j1939monitor.dash.GaugeKey
+import com.j1939monitor.dash.NOT_ON_BUS
 import com.j1939monitor.dash.PickerRow
 import com.j1939monitor.ui.BusViewModel
 import com.j1939monitor.ui.theme.Palette
@@ -47,7 +48,7 @@ fun GaugePicker(current: List<GaugeKey>, vm: BusViewModel, onDone: (List<GaugeKe
     val picked = remember { mutableStateListOf<GaugeKey>().apply { addAll(current) } }
     var query by remember { mutableStateOf("") }
 
-    LaunchedEffect(Unit) { while (true) { rows = vm.pickerRows(); delay(1000) } }
+    LaunchedEffect(Unit) { while (true) { rows = vm.pickerRows(current); delay(1000) } }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = Palette.Bg) {
         Column(Modifier.fillMaxHeight(0.92f).padding(horizontal = 16.dp)) {
@@ -62,12 +63,12 @@ fun GaugePicker(current: List<GaugeKey>, vm: BusViewModel, onDone: (List<GaugeKe
             )
             val q = query.trim().lowercase()
             val groups = rows.filter { q.isEmpty() || it.name.lowercase().contains(q) || it.key.spn.toString().contains(q) || it.module.lowercase().contains(q) }
-                .groupBy { it.key.sa }
+                .groupBy { if (it.module == NOT_ON_BUS) -1 else it.key.sa }
             LazyColumn(Modifier.fillMaxWidth()) {
                 groups.forEach { (sa, list) ->
                     item(key = "h$sa") {
                         Text(
-                            "${list.first().module}  ·  SA $sa".uppercase(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            (if (list.first().module == NOT_ON_BUS) NOT_ON_BUS else "${list.first().module}  ·  SA $sa").uppercase(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                             color = Palette.TextDim, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
                         )
                     }

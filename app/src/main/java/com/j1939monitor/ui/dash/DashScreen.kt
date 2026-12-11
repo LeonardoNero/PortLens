@@ -103,7 +103,7 @@ fun DashScreen(state: DashState?, columns: Int, message: String?, vm: BusViewMod
     }
     detail?.let(GaugeKey::decode)?.let { key ->
         val g = state.gauges.firstOrNull { it.key == key }
-        if (g == null) detail = null else GaugeDetailSheet(g, vm, onDismiss = { detail = null })
+        if (g == null) detail = null else GaugeDetailSheet(g, state.vin, vm, onDismiss = { detail = null })
     }
 }
 

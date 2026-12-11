@@ -68,4 +68,29 @@ class DashSnapshotTest {
         val g = m.dashSnapshot(0, listOf(GaugeKey(0, 175), GaugeKey(0, 168)), true, emptyMap(), null)
         assertEquals("207", g[0].value); assertEquals("14.0", g[1].value)
     }
+
+    @Test fun pickedButSilentStillListed() {
+        val rows = model().pickerRows(false, picked = listOf(GaugeKey(81, 3216), GaugeKey(0, 110), GaugeKey(200, 9999)))
+        val gone = rows.filter { it.module == "Not on this bus" }
+        assertEquals(setOf(GaugeKey(200, 9999)), gone.map { it.key }.toSet())
+        assertEquals("–", gone.single().reading)
+    }
+
+    @Test fun roadSpeedFromTwoModulesBothPickable() {
+        val m = BusModel()
+        m.ingest(listOf(
+            Frame(0, 65265, 6, 0, 255, encode(65265, mapOf(84 to 40.0))),
+            Frame(0, 65265, 6, 11, 255, encode(65265, mapOf(84 to 41.0))),
+        ))
+        assertEquals(setOf(0, 11), m.pickerRows(false).filter { it.key.spn == 84 }.map { it.key.sa }.toSet())
+        val g = m.dashSnapshot(0, listOf(GaugeKey(0, 84), GaugeKey(11, 84)), false, emptyMap(), null)
+        assertTrue(g[0].module != g[1].module)
+    }
+
+    @Test fun collapsedRangeDrawsInsideBox() {
+        val (top, height) = barSpan(0f, 0f, h = 100f, minH = 2f)
+        assertTrue(top >= 0f && top + height <= 100f && height >= 2f)
+        val (top2, height2) = barSpan(1f, 1f, h = 100f, minH = 2f)
+        assertTrue(top2 >= 0f && top2 + height2 <= 100f)
+    }
 }

@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.j1939monitor.dash.GaugeState
+import com.j1939monitor.dash.barSpan
 import com.j1939monitor.decode.fmtValue
 import com.j1939monitor.ui.theme.Palette
 
@@ -85,7 +86,8 @@ private fun GaugeBar(g: GaugeState, modifier: Modifier) {
         fun y(f: Float) = h * (1 - f)
 
         g.normal?.let { n ->
-            drawRect(Palette.Green, Offset(0f, y(n.endInclusive)), Size(band, (h * (n.endInclusive - n.start)).coerceAtLeast(2f)))
+            val (top, height) = barSpan(n.start, n.endInclusive, h, 2f)
+            drawRect(Palette.Green, Offset(0f, top), Size(band, height))
         }
         drawRoundRect(Palette.Bg, Offset(barL, 0f), Size(barW, h), r)
         g.fraction?.let { f ->
@@ -94,8 +96,8 @@ private fun GaugeBar(g: GaugeState, modifier: Modifier) {
         drawRoundRect(Palette.Divider, Offset(barL, 0f), Size(barW, h), r, style = Stroke(1.dp.toPx()))
         g.warnFraction?.let { w -> drawRect(Palette.Amber, Offset(barL, y(w) - 1.dp.toPx()), Size(barW, 2.dp.toPx())) }
         g.seen?.let { s ->
-            val top = y(s.endInclusive)
-            drawRect(Palette.Accent, Offset(barL + barW + gap, top), Size(trail, (h * (s.endInclusive - s.start)).coerceAtLeast(trail)))
+            val (top, height) = barSpan(s.start, s.endInclusive, h, trail)
+            drawRect(Palette.Accent, Offset(barL + barW + gap, top), Size(trail, height))
         }
     }
 }

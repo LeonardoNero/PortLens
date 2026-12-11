@@ -29,7 +29,7 @@ import com.j1939monitor.ui.theme.Palette
 /** Readings, normal range with its source, and this vehicle's own range for the value. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GaugeDetailSheet(g: GaugeState, vm: BusViewModel, onDismiss: () -> Unit) {
+fun GaugeDetailSheet(g: GaugeState, vin: String?, vm: BusViewModel, onDismiss: () -> Unit) {
     var low by remember { mutableStateOf("") }
     var high by remember { mutableStateOf("") }
     val lo = low.replace(',', '.').toDoubleOrNull()
@@ -45,15 +45,16 @@ fun GaugeDetailSheet(g: GaugeState, vm: BusViewModel, onDismiss: () -> Unit) {
             Line("Normal", g.normalText?.let { "$it ${g.unit}" } ?: "No range known")
             g.rangeSource?.let { Text(it, fontSize = 11.sp, color = Palette.TextDim) }
             Text("Your range for this vehicle (${g.unit})", fontSize = 13.sp, color = Palette.Text, modifier = Modifier.padding(top = 10.dp))
+            if (vin == null) Text("No VIN received yet, so a per-vehicle range can't be saved.", fontSize = 12.sp, color = Palette.Amber)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(low, { low = it }, label = { Text("Low") }, singleLine = true, modifier = Modifier.weight(1f),
+                OutlinedTextField(low, { low = it }, enabled = vin != null, label = { Text("Low") }, singleLine = true, modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                OutlinedTextField(high, { high = it }, label = { Text("High") }, singleLine = true, modifier = Modifier.weight(1f),
+                OutlinedTextField(high, { high = it }, enabled = vin != null, label = { Text("High") }, singleLine = true, modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                Button(enabled = valid, onClick = { vm.setOverride(g.key.spn, g.baseUnit, lo!! to hi!!); onDismiss() }) { Text("Save") }
-                OutlinedButton(onClick = { vm.setOverride(g.key.spn, g.baseUnit, null); onDismiss() }) { Text("Use default") }
+                Button(enabled = valid && vin != null, onClick = { vm.setOverride(g.key.spn, g.baseUnit, lo!! to hi!!); onDismiss() }) { Text("Save") }
+                OutlinedButton(enabled = vin != null, onClick = { vm.setOverride(g.key.spn, g.baseUnit, null); onDismiss() }) { Text("Use default") }
                 OutlinedButton(onClick = { vm.resetSeen(g.key) }) { Text("Reset seen") }
             }
         }

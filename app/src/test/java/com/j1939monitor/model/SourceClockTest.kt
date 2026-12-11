@@ -26,4 +26,19 @@ class SourceClockTest {
         snap.modules.forEach { assertEquals("SA ${it.sa}", 0.0, it.msgPerSec, 0.0) }
         assertEquals(0.0, m.framesPerSec(c.now(nowNanos = 5_000_000_000)), 0.0)
     }
+
+    @Test fun emptyBatchDoesNotFreezeClock() {
+        val c = SourceClock()
+        c.onIngest(lastUs = 1_000, nowNanos = 0)
+        c.onIngest(lastUs = 1_000, nowNanos = 1_000_000_000)   // empty batch: no new frames
+        assertEquals(2_001_000L, c.now(nowNanos = 2_000_000_000))
+    }
+
+    @Test fun clockNeverGoesBackwards() {
+        val c = SourceClock()
+        c.onIngest(lastUs = 0, nowNanos = 0)
+        val a = c.now(nowNanos = 40_000_000)
+        c.onIngest(lastUs = 20_000, nowNanos = 40_000_000)
+        org.junit.Assert.assertTrue(c.now(nowNanos = 40_000_000) >= a)
+    }
 }

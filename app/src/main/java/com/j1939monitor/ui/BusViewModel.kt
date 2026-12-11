@@ -34,7 +34,7 @@ import com.j1939monitor.dash.pickerRows
 import com.j1939monitor.dash.resetSeen
 import com.j1939monitor.decode.Units
 
-data class DashState(val gauges: List<GaugeState>, val usingDefault: Boolean)
+data class DashState(val gauges: List<GaugeState>, val usingDefault: Boolean, val vin: String?)
 
 class BusViewModel(app: Application) : AndroidViewModel(app) {
     private val store = SettingsStore(app)
@@ -49,7 +49,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The running model; touched only on [busDispatcher]. */
     private var model: BusModel? = null
-    private var vin: String? = null
+    @Volatile private var vin: String? = null
 
     /** Shown in place of data when the chosen source cannot run yet. */
     private val _sourceMessage = MutableStateFlow<String?>(null)
@@ -65,6 +65,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                 .collectLatest { (source, profile, faults) ->
                     _live.value = null
                     _dash.value = null
+                    vin = null
                     if (source != DataSource.SIMULATED) {
                         _sourceMessage.value = "Adapter support arrives in the next build."
                         return@collectLatest
@@ -85,7 +86,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                                 _live.value = snap
                                 val picked = s.gauges.mapNotNull(GaugeKey::decode)
                                 val keys = picked.ifEmpty { defaultSelection(model) }
-                                _dash.value = DashState(model.dashSnapshot(now, keys, s.usUnits, s.rangeOverrides, snap.vin), picked.isEmpty())
+                                _dash.value = DashState(model.dashSnapshot(now, keys, s.usUnits, s.rangeOverrides, snap.vin), picked.isEmpty(), snap.vin)
                                 delay(250)
                             }
                         }
@@ -95,7 +96,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Every value seen on this bus, for the gauge picker. */
-    suspend fun pickerRows(): List<PickerRow> = withContext(busDispatcher) { model?.pickerRows(settings.value.usUnits).orEmpty() }
+    suspend fun pickerRows(picked: List<GaugeKey>): List<PickerRow> = withContext(busDispatcher) { model?.pickerRows(settings.value.usUnits, picked).orEmpty() }
 
     fun resetSeen(key: GaugeKey) { viewModelScope.launch(busDispatcher) { model?.resetSeen(key) } }
 

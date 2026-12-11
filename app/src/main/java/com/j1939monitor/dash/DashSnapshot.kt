@@ -82,13 +82,30 @@ private fun fallbackMax(p: ParamStat?): Double {
     return (maxRaw * d.scale + d.offset).coerceAtLeast(1.0)
 }
 
-fun BusModel.pickerRows(us: Boolean): List<PickerRow> =
-    params.values.filter { it.cur != null }
+const val NOT_ON_BUS = "Not on this bus"
+
+/** Every value with a reading, plus any [picked] key without one (listed last) so it can still be unticked. */
+fun BusModel.pickerRows(us: Boolean, picked: List<GaugeKey> = emptyList()): List<PickerRow> {
+    val live = params.values.filter { it.cur != null }
         .sortedWith(compareBy({ it.sa }, { it.def.spn }))
         .map { p ->
             val (v, u) = Units.show(p.cur, p.def.unit, p.def.scale, us)
             PickerRow(GaugeKey(p.sa, p.def.spn), SaNames.name(p.sa), p.def.name, "$v $u".trim())
         }
+    val shown = live.map { it.key }.toSet()
+    val gone = picked.filter { it !in shown }.map { k ->
+        val name = params[k.sa to k.spn]?.def?.name ?: GaugeCatalog.defs[k.spn]?.label ?: "SPN ${k.spn}"
+        PickerRow(k, NOT_ON_BUS, "$name · SA ${k.sa}", "–")
+    }
+    return live + gone
+}
+
+/** Top and height of a bar segment from fraction [start] to [end] in a box [h] tall, at least [minH] tall and inside the box. */
+fun barSpan(start: Float, end: Float, h: Float, minH: Float): Pair<Float, Float> {
+    val height = maxOf(h * (end - start), minH).coerceAtMost(h)
+    val top = (h * (1 - end)).coerceIn(0f, h - height)
+    return top to height
+}
 
 fun defaultSelection(model: BusModel): List<GaugeKey> =
     GaugeCatalog.defaultSpns.mapNotNull { spn ->
