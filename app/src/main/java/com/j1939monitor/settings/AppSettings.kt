@@ -42,6 +42,8 @@ data class Settings(
     /** The paired NEXIQ adapter's Bluetooth address and name. */
     val adapterMac: String? = null,
     val adapterName: String? = null,
+    /** Switch bindings confirmed on a vehicle, as "make|id". */
+    val confirmed: Set<String> = emptySet(),
 )
 
 internal fun encodeOverrides(m: Map<String, Pair<Double, Double>>): String =
@@ -79,6 +81,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         val safety = stringPreferencesKey("playground_safety")
         val adapterMac = stringPreferencesKey("adapter_mac")
         val adapterName = stringPreferencesKey("adapter_name")
+        val confirmed = androidx.datastore.preferences.core.stringSetPreferencesKey("confirmed_bindings")
     }
 
     private inline fun <reified E : Enum<E>> Preferences.enumOr(key: Preferences.Key<String>, default: E): E =
@@ -109,6 +112,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
             safety = com.j1939monitor.playground.Safety.decode(p[K.safety]),
             adapterMac = p[K.adapterMac]?.takeIf { it.isNotEmpty() },
             adapterName = p[K.adapterName]?.takeIf { it.isNotEmpty() },
+            confirmed = p[K.confirmed] ?: emptySet(),
         )
     }
 
@@ -137,5 +141,6 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         this[K.safety] = s.safety.encode()
         if (s.adapterMac == null) remove(K.adapterMac) else this[K.adapterMac] = s.adapterMac
         if (s.adapterName == null) remove(K.adapterName) else this[K.adapterName] = s.adapterName
+        this[K.confirmed] = s.confirmed
     }
 }

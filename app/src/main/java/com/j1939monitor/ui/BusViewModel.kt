@@ -85,6 +85,11 @@ data class EmuUi(
     val message: String? = null,
 )
 
+data class LearnUi(
+    val step: com.j1939monitor.emulate.LearnStep = com.j1939monitor.emulate.LearnStep.IDLE,
+    val candidates: List<com.j1939monitor.emulate.LearnCandidate> = emptyList(),
+)
+
 data class RecordingInfo(val file: java.io.File, val startWallMs: Long, val source: String, val bytes: Long)
 
 class ReplayState(val file: java.io.File, val source: String, val firstUs: Long, val lastUs: Long, val marks: List<Pair<Long, String>>, val control: ReplayControl)
@@ -209,6 +214,64 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
     val phoneSas: StateFlow<Set<Int>> = _phoneSas.asStateFlow()
     private val _cluster = MutableStateFlow<com.j1939monitor.emulate.ClusterView?>(null)
     val cluster: StateFlow<com.j1939monitor.emulate.ClusterView?> = _cluster.asStateFlow()
+
+    // Switch learning: touched on busDispatcher only.
+    private val learner = com.j1939monitor.emulate.SwitchLearner()
+    private var learning = false
+    private val _learn = MutableStateFlow(LearnUi())
+    val learnState: StateFlow<LearnUi> = _learn.asStateFlow()
+
+    /** Listens for a real switch: baseline first, then the user flips it on and off. Sends nothing. */
+    fun learnStart() = viewModelScope.launch(busDispatcher) {
+        learner.exclude = _phoneSas.value + com.j1939monitor.bus.TOOL_SA
+        learner.start(gateNow()); learning = true
+        _learn.value = LearnUi(com.j1939monitor.emulate.LearnStep.BASELINE, emptyList())
+    }
+
+    fun learnCancel() = viewModelScope.launch(busDispatcher) { learner.cancel(); learning = false; _learn.value = LearnUi() }
+
+    /** Saves [c] as a learned switch for this make; it joins a running panel at once. */
+    fun learnSave(c: com.j1939monitor.emulate.LearnCandidate, name: String, momentary: Boolean) {
+        val bytes = c.changed.sorted().joinToString(",") { "${it + 1}" }
+        val e = com.j1939monitor.playground.LibEntry(currentMake(), c.pgn, c.sa, name.trim(), "Learned from the truck",
+            "byte $bytes", c.on.copyOf(minOf(8, c.on.size)), false,
+            offData = c.off.takeIf { it.isNotEmpty() }?.let { it.copyOf(minOf(8, it.size)) }, momentary = momentary, da = c.da)
+        saveToLibrary(e)
+        viewModelScope.launch(busDispatcher) {
+            learner.cancel(); learning = false; _learn.value = LearnUi()
+            emuNote("Learned switch \"${e.name}\": PGN ${e.pgn} from SA ${e.sa}")
+            (emuSource as? com.j1939monitor.emulate.SwitchPanel)?.let { p -> p.upsert(com.j1939monitor.emulate.learnedSwitch(e)); refreshPanel(p) }
+        }
+    }
+
+    /** Marks a binding as working (or not) on this make of vehicle. */
+    fun setConfirmed(d: com.j1939monitor.emulate.SwitchDef, confirmed: Boolean) {
+        val e = d.learnedFrom
+        if (e != null) {
+            val n = e.copy(confirmed = confirmed)
+            saveToLibrary(n, replacing = e)
+            viewModelScope.launch(busDispatcher) {
+                (emuSource as? com.j1939monitor.emulate.SwitchPanel)?.let { p -> p.upsert(d.copy(learnedFrom = n)); refreshPanel(p) }
+            }
+        } else {
+            val key = com.j1939monitor.emulate.confirmKey(currentMake(), d.id)
+            updateSettings { it.copy(confirmed = if (confirmed) it.confirmed + key else it.confirmed - key) }
+        }
+        viewModelScope.launch(busDispatcher) { emuNote("${d.name} marked ${if (confirmed) "confirmed" else "not confirmed"} for ${currentMake()}") }
+    }
+
+    fun forgetLearned(d: com.j1939monitor.emulate.SwitchDef) {
+        val e = d.learnedFrom ?: return
+        deleteFromLibrary(e)
+        viewModelScope.launch(busDispatcher) { (emuSource as? com.j1939monitor.emulate.SwitchPanel)?.let { p -> p.remove(d.id); refreshPanel(p) } }
+    }
+
+    fun isConfirmed(d: com.j1939monitor.emulate.SwitchDef, s: Settings): Boolean =
+        d.learnedFrom?.confirmed ?: (com.j1939monitor.emulate.confirmKey(currentMake(), d.id) in s.confirmed)
+
+    private fun refreshPanel(p: com.j1939monitor.emulate.SwitchPanel) {
+        _emu.value = _emu.value.copy(switches = p.defs, on = p.defs.filter { p.isOn(it.id) }.map { it.id }.toSet())
+    }
 
     private fun emuNote(text: String) { gateEvents?.note(gateNow(), com.j1939monitor.model.EventKind.TRANSMIT, text) ?: logEvent(text) }
 
@@ -418,6 +481,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                             sim.frames().collect { batch ->
                                 model.ingest(batch)
                                 emuTick(batch, nowFn(), model, rec != null)
+                                if (learning) batch.forEach(learner::onFrame)
                                 if (capture.running) batch.forEach(capture::onFrame)
                                 clock.onIngest(model.lastUs, System.nanoTime())
                                 writer?.let { w -> batch.forEach(w::frame); w.flush(); checkWriter() }
@@ -449,6 +513,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                                     _emu.value = _emu.value.copy(readback = p.readback(model, now))
                                 }
                                 _cluster.value = model.cluster(now, _faults.value!!, s.usUnits)
+                                if (learning) _learn.value = LearnUi(learner.step(now), learner.candidates)
                                 _gate.value = GateStatus(model.ccvs(now, _phoneSas.value), rec == null && canTransmit(frameSource), frameSource is com.j1939monitor.adapter.AdapterSource)
                                 if (tick++ % 4 == 0) baseline?.let { b -> _baseline.value = BaselineState(b.name, model.diff(b, now), null) }
                                 _dash.value = DashState(model.dashSnapshot(now, keys, s.usUnits, s.rangeOverrides, snap.vin), picked.isEmpty(), snap.vin)

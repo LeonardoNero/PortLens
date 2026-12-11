@@ -76,7 +76,13 @@ private const val GRACE_US = 1_500_000L
 private const val STALE_US = 3_000_000L
 
 /** The phone's switch pack: sends on change, then every second while on; off sends once. */
-class SwitchPanel(override val sa: Int, val defs: List<SwitchDef>) : EmuSource {
+class SwitchPanel(override val sa: Int, defs: List<SwitchDef>) : EmuSource {
+    var defs: List<SwitchDef> = defs; private set
+
+    /** Adds a switch, or replaces the one with the same id (keeping its on/off state). */
+    fun upsert(d: SwitchDef) { defs = if (defs.any { it.id == d.id }) defs.map { if (it.id == d.id) d else it } else defs + d }
+    fun remove(id: String) { set(id, false, 0); defs = defs.filter { it.id != id }; st.remove(id) }
+
     override val label = "Switch panel · SA $sa"
     private class St(var on: Boolean, var changedUs: Long, var nextUs: Long?)
     private val st = HashMap<String, St>()

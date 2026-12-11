@@ -3,6 +3,7 @@ package com.j1939monitor.ui.emulate
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,8 +77,12 @@ fun SwitchScreen(vm: BusViewModel, emu: EmuUi, onStart: () -> Unit, modifier: Mo
     val armed by vm.armed.collectAsStateWithLifecycle()
     val gate by vm.gateStatus.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val learn by vm.learnState.collectAsStateWithLifecycle()
     var bind by remember { mutableStateOf<SwitchDef?>(null) }
     var guarded by remember { mutableStateOf<SwitchDef?>(null) }
+    var learnMode by rememberSaveable { mutableStateOf(false) }
+    var confirming by remember { mutableStateOf<String?>(null) }
+    val learnCard: @Composable () -> Unit = { LearnCard(learn, vm::learnStart, vm::learnCancel, vm::learnSave) }
     val running = emu.kind == EmuKind.SWITCHES && (emu.state is EmuState.Running || emu.state is EmuState.Claiming)
     if (!running) {
         Column(modifier.fillMaxSize().padding(12.dp)) {
@@ -87,22 +93,37 @@ fun SwitchScreen(vm: BusViewModel, emu: EmuUi, onStart: () -> Unit, modifier: Mo
                     color = Palette.TextDim, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp))
                 OutlinedButton(onClick = onStart) { Text("Go to Module", color = Palette.Text) }
             }
+            Spacer(Modifier.height(10.dp))
+            learnCard()
         }
         return
     }
     val defs = emu.switches
     val groups = listOf(
         Triple("Engine and aftertreatment", "J1939 standard", defs.filter { it.id in engineIds }),
-        Triple("Learned from the Library", "captured frames", defs.filter { it.learnedFrom != null }),
+        Triple("Learned from the truck", "captured frames", defs.filter { it.learnedFrom != null }),
         Triple("School bus body", "watch only", defs.filter { it.id in bodyIds }),
-    ).filter { it.third.isNotEmpty() }
+    ).filter { it.third.isNotEmpty() || (learnMode && it.first.startsWith("Learned")) }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Column {
                 Text("Switches · Rocker packs", color = Palette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Text("Emulating cab switch pack · SA ${emu.sa} · readback above each rocker", color = Palette.TextDim, fontSize = 12.sp)
+                Row(Modifier.padding(top = 8.dp).fillMaxWidth().background(Color(0xFF0E1217), RoundedCornerShape(10.dp)).padding(3.dp)) {
+                    listOf(false to "Use", true to "Learn & confirm").forEach { (m, label) ->
+                        Box(Modifier.weight(1f).background(if (learnMode == m) (if (m) Color(0xFF3A2E12) else Color(0xFF26303A)) else Color.Transparent, RoundedCornerShape(8.dp))
+                            .clickable { learnMode = m }.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                            Text(label, color = if (learnMode == m) (if (m) LearnAmber else Palette.Text) else Palette.TextDim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
             }
         }
+        if (learnMode) item {
+            Text("Tap a rocker to test it and mark it confirmed. A thin grey X means it hasn't been confirmed on this make yet.",
+                color = Color(0xFFE6C48A), fontSize = 12.sp)
+        }
+        if (learnMode) item { learnCard() }
         item {
             val c = gate.ccvs
             Row(Modifier.fillMaxWidth().background(Color(0xFF2A1D0A), RoundedCornerShape(12.dp)).border(1.dp, Color(0xFF6B4A12), RoundedCornerShape(12.dp))
@@ -119,15 +140,18 @@ fun SwitchScreen(vm: BusViewModel, emu: EmuUi, onStart: () -> Unit, modifier: Mo
                         Text(title, color = Color(0xFFC9D4DE), fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         Text(note, color = Palette.TextDim, fontSize = 11.sp)
                     }
-                    Column(Modifier.fillMaxWidth().background(Color(0xFF1A1F25), RoundedCornerShape(14.dp)).border(1.dp, Color(0xFF2B333D), RoundedCornerShape(14.dp))
+                    val pack = Modifier.fillMaxWidth().background(if (learnMode) Color(0xFF1C1B16) else Color(0xFF1A1F25), RoundedCornerShape(14.dp))
+                    Column((if (learnMode) pack.dashedBorder(LearnAmber.copy(alpha = 0.6f)) else pack.border(1.dp, Color(0xFF2B333D), RoundedCornerShape(14.dp)))
                         .padding(horizontal = 8.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (list.isEmpty()) Text("Nothing learned yet. Use \"+ Learn a switch\" above.", color = Palette.TextDim, fontSize = 12.sp, modifier = Modifier.padding(6.dp))
                         list.chunked(3).forEach { row ->
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 row.forEach { d ->
-                                    Rocker(d, d.id in emu.on, emu.readback[d.id], Modifier.weight(1f),
+                                    Rocker(d, d.id in emu.on, emu.readback[d.id], Modifier.weight(1f), confirmed = d.blocked || vm.isConfirmed(d, settings),
                                         onTap = {
                                             val on = d.id in emu.on
-                                            if (d.guard && !on) guarded = d else vm.setSwitch(d.id, !on)
+                                            if (learnMode && !d.blocked) confirming = d.id
+                                            else if (d.guard && !on) guarded = d else vm.setSwitch(d.id, !on)
                                         },
                                         onLong = { bind = d })
                                 }
@@ -138,7 +162,7 @@ fun SwitchScreen(vm: BusViewModel, emu: EmuUi, onStart: () -> Unit, modifier: Mo
                 }
             }
         }
-        item { Text("Long-press a rocker for its bindings. Regen bit positions are unverified until the readback confirms them.", color = Palette.TextDim, fontSize = 12.sp) }
+        item { Text("Long-press a rocker for its bindings.", color = Palette.TextDim, fontSize = 12.sp) }
     }
     guarded?.let { d ->
         AlertDialog(onDismissRequest = { guarded = null }, title = { Text(d.name) },
@@ -146,12 +170,30 @@ fun SwitchScreen(vm: BusViewModel, emu: EmuUi, onStart: () -> Unit, modifier: Mo
             confirmButton = { HoldButton("Hold 1 s to send", 1000, Palette.Red) { vm.setSwitch(d.id, true); guarded = null } },
             dismissButton = { TextButton(onClick = { guarded = null }) { Text("Cancel") } })
     }
+    confirming?.let { id -> emu.switches.firstOrNull { it.id == id } }?.let { d ->
+        val on = d.id in emu.on
+        val rb = emu.readback[d.id]
+        val ok = vm.isConfirmed(d, settings)
+        AlertDialog(onDismissRequest = { confirming = null }, title = { Text("Confirm ${d.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (ok) "Confirmed on ${vm.currentMake()}." else "Not confirmed on ${vm.currentMake()} yet.", color = if (ok) Ok else Palette.TextDim)
+                    Text("Send it, check the truck (or the readback), then mark it.", color = Palette.TextDim, fontSize = 13.sp)
+                    Text("Now: ${if (on) "ON" else "OFF"}${rb?.let { " · readback ${it.text}" } ?: ""}", color = Palette.Text, fontFamily = Mono, fontSize = 13.sp)
+                    if (d.guard && !on) HoldButton("Hold 1 s to send ${d.name}", 1000, Palette.Red) { vm.setSwitch(d.id, true) }
+                    else OutlinedButton(onClick = { vm.setSwitch(d.id, !on) }) { Text(if (on) "Send OFF" else "Send ON", color = Palette.Text) }
+                    if (d.learnedFrom != null) TextButton(onClick = { vm.forgetLearned(d); confirming = null }) { Text("Forget this learned switch", color = Palette.Red) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.setConfirmed(d, true); confirming = null }) { Text("It worked ✓", color = Ok) } },
+            dismissButton = { TextButton(onClick = { if (ok) vm.setConfirmed(d, false); confirming = null }) { Text(if (ok) "Mark not confirmed" else "Close") } })
+    }
     bind?.let { d -> BindSheet(d, emu, armed, settings.safety, gate, emu.readback[d.id]) { bind = null } }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Rocker(d: SwitchDef, on: Boolean, rb: Readback?, modifier: Modifier, onTap: () -> Unit, onLong: () -> Unit) {
+private fun Rocker(d: SwitchDef, on: Boolean, rb: Readback?, modifier: Modifier, confirmed: Boolean, onTap: () -> Unit, onLong: () -> Unit) {
     val state = rb?.state ?: if (on) ReadState.UNKNOWN else ReadState.OFF
     val rbColor = when {
         d.blocked -> Dim
@@ -177,7 +219,7 @@ private fun Rocker(d: SwitchDef, on: Boolean, rb: Readback?, modifier: Modifier,
             .border(1.dp, if (d.guard) Color(0xFFB3392F) else Color(0xFF2B333D), RoundedCornerShape(10.dp))
             .semantics { contentDescription = d.name }
             .combinedClickable(enabled = true, onClick = { if (!d.blocked) onTap() }, onLongClick = onLong).padding(4.dp)) {
-            Box(Modifier.fillMaxSize().background(if (on) FaceOn else FaceOff, RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().background(if (on) FaceOn else FaceOff, RoundedCornerShape(7.dp)).let { if (confirmed) it else it.unconfirmedMark() }, contentAlignment = Alignment.Center) {
                 IsoIcon(d.icon, when { d.blocked -> Color(0xFF5A6672); on && led == Led -> Led; on -> Warn; else -> Color(0xFFC9D4DE) }, 26.dp)
             }
             Box(Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 4.dp).size(6.dp).background(led, CircleShape))
