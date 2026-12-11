@@ -6,3 +6,4 @@ local.properties
 .superpowers/
 app/src/main/jniLibs/
 app/src/main/assets/nexiq/
+app/.cxx/
