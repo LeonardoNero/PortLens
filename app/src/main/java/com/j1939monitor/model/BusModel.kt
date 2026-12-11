@@ -73,6 +73,7 @@ class BusModel(val baud: Int = 250_000) {
     val params: Map<Pair<Int, Int>, ParamStat> get() = _params
     val dm1: Map<Int, Dm1> get() = _dm1
     val texts: Map<Pair<Int, Int>, String> get() = _texts
+    val faults = FaultBook()
     var total = 0L; private set
     var lastUs = 0L; private set
 
@@ -102,7 +103,9 @@ class BusModel(val baud: Int = 250_000) {
 
     private fun decode(f: Frame) {
         when (f.pgn) {
-            65226 -> { _dm1[f.sa] = parseDm1(f.data); return }
+            65226 -> { _dm1[f.sa] = parseDm1(f.data); faults.onDm1(f.sa, f.data, f.tUs); return }
+            65227 -> { faults.onDm2(f.sa, f.data, f.tUs); return }
+            65229 -> { faults.onDm4(f.sa, f.data, f.tUs); return }
             65259, 65260 -> { _texts[f.sa to f.pgn] = decodeAscii(f.data); return }
             65242 -> { _texts[f.sa to f.pgn] = decodeAscii(f.data.copyOfRange(minOf(1, f.data.size), f.data.size)); return }
         }

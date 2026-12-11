@@ -112,3 +112,37 @@ fun decimalsFor(scale: Double): Int = when {
 }
 
 fun fmtValue(v: Double, scale: Double): String = "%,.${decimalsFor(scale)}f".format(java.util.Locale.US, v)
+
+data class FreezeFrame(val dtc: Dtc, val values: List<Pair<String, String>>)
+
+/**
+ * DM4 freeze frames (J1939-73): per record a length byte, the 4-byte DTC, torque mode, boost (2 kPa/bit),
+ * engine speed (0.125 rpm/bit, 2 bytes), load (1 %/bit), coolant (1 °C/bit, -40), road speed (1/256 km/h/bit, 2 bytes).
+ */
+fun parseDm4(data: ByteArray, us: Boolean): List<FreezeFrame> {
+    val out = mutableListOf<FreezeFrame>()
+    var i = 0
+    while (i < data.size) {
+        val len = data[i].toInt() and 0xFF
+        if (len < 4 || i + 1 + len > data.size) break
+        val rec = data.copyOfRange(i + 1, i + 1 + len)
+        val dtc = parseDm1(byteArrayOf(0, 0) + rec.copyOfRange(0, 4)).dtcs.firstOrNull()
+        if (dtc != null) {
+            val vals = mutableListOf<Pair<String, String>>()
+            fun add(label: String, startBit: Int, nbits: Int, scale: Double, offset: Double, unit: String) {
+                val raw = extract(rec, startBit, nbits) ?: return
+                if (rawStatus(raw, nbits) != null) return
+                val (v, u) = Units.show(raw * scale + offset, unit, if (scale < 1) 1.0 else scale, us)
+                vals += label to "$v $u".trim()
+            }
+            add("Engine speed", 6 * 8, 16, 0.125, 0.0, "rpm")
+            add("Road speed", 10 * 8, 16, 1.0 / 256, 0.0, "km/h")
+            add("Coolant temp", 9 * 8, 8, 1.0, -40.0, "°C")
+            add("Engine load", 8 * 8, 8, 1.0, 0.0, "%")
+            add("Boost", 5 * 8, 8, 2.0, 0.0, "kPa")
+            out += FreezeFrame(dtc, vals)
+        }
+        i += 1 + len
+    }
+    return out
+}
