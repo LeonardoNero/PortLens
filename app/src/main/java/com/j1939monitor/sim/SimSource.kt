@@ -14,6 +14,11 @@ class SimSource(private val profile: BusProfile, private val faults: Boolean) : 
 
     override fun request(pgn: Int, da: Int) { requests.add(pgn to da) }
 
+    private val outgoing = java.util.concurrent.ConcurrentLinkedQueue<Frame>()
+
+    /** Fired frames join the simulated bus only. */
+    override fun send(f: Frame): Boolean { outgoing.add(f); return true }
+
     override fun frames(): Flow<List<Frame>> = flow {
         val start = System.nanoTime()
         var last = 0L
@@ -27,7 +32,11 @@ class SimSource(private val profile: BusProfile, private val faults: Boolean) : 
                 pending += req
                 pending += simAnswer(profile, faults, req, now)
             }
-            val due = pending.filter { it.tUs < now }
+            while (true) {
+                val f = outgoing.poll() ?: break
+                pending += Frame(now, f.pgn, f.priority, f.sa, f.da, f.data)
+            }
+            val due = pending.filter { it.tUs <= now }
             pending.removeAll(due)
             emit((simulate(profile, faults, last, now) + due).sortedBy { it.tUs })
             last = now

@@ -10,4 +10,10 @@ interface FrameSource {
 
     /** Sends a diagnostic request for [pgn] to [da]; the request itself appears in [frames]. Default: not supported. */
     fun request(pgn: Int, da: Int) {}
+
+    /**
+     * Puts [f] on the bus as raw CAN (its time is set by the source). Only the Playground calls this,
+     * after the transmit gate. Returns false when this source can't send. Default: can't.
+     */
+    fun send(f: Frame): Boolean = false
 }

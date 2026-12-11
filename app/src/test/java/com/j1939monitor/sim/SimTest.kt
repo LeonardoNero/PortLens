@@ -6,6 +6,8 @@ import com.j1939monitor.decode.physical
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 
 class SimTest {
     @Test fun routeStartsParkedAtIdle() {
@@ -67,5 +69,14 @@ class SimTest {
         val l = m.links.links(60_000_000).map { it.from to it.to }.toSet()
         assertTrue(l.toString(), l.containsAll(setOf(23 to 0, 3 to 0)))
         assertEquals(0, m.health.missed(60_000_000))
+    }
+
+    @Test fun sentFrameAppearsOnSimBus() = kotlinx.coroutines.runBlocking {
+        val sim = SimSource(BusProfile.IH_CE_B67, false)
+        val sent = com.j1939monitor.bus.Frame(0, 65280, 6, 249, 255, byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8))
+        assertTrue(sim.send(sent))
+        val got = sim.frames().take(2).toList().flatten()
+        val f = got.single { it.pgn == 65280 && it.sa == 249 }
+        assertTrue(f.data.contentEquals(sent.data)); assertTrue(f.tUs > 0)
     }
 }
