@@ -11,6 +11,12 @@ object Units {
         "km/L" to ("mpg" to { v -> v * 2.35215 }),
     )
 
+    /** [v] converted to US units when [us] is set and [unit] has a US form. */
+    fun convert(v: Double, unit: String, us: Boolean): Double = if (us) this.us[unit]?.second?.invoke(v) ?: v else v
+
+    /** The unit label shown for [unit]. */
+    fun label(unit: String, us: Boolean): String = if (us) this.us[unit]?.first ?: unit else unit
+
     /** Formatted value and unit, converted to US units when [us] is set. Empty value text for null. */
     fun show(v: Double?, unit: String, scale: Double, us: Boolean): Pair<String, String> {
         if (v == null) return "" to unit
