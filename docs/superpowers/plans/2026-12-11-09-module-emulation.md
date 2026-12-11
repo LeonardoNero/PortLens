@@ -11,11 +11,11 @@
   - It hands the frames to `FrameSource.send`.
 - Sources are recording replay, profile generation, and the switch panel.
 - The cluster is a display module: it shows what the bus says and sends the cluster's own PGNs from the profile.
-- The UI follows the approved mockups (Cluster D "Blend" with squircle dials, switch panels with a readback above each switch).
+- The UI follows the mockups Daniel picked: Cluster B (digital bars and flat ISO icons) and switch pack A (rocker packs with the readback above each switch). Any dial uses the squircle scale that follows the outline.
 
 **Tech Stack:** Kotlin, Compose (Canvas for dials), coroutines, JUnit4.
 
-**Spec:** Claude Doc "J1939 Android bus monitor: design", section "Module emulation (planned as step 9)" (https://claude.ai/artifact/9EWPcWvZKSLhFKQzRDunkr). Mockups: https://claude.ai/artifact/GhYVZnwBn6hYpbxQbXM8bG, boards ClusterD, Dial, SwitchA/B/C, BindSheet, Telltales.
+**Spec:** Claude Doc "J1939 Android bus monitor: design", section "Module emulation (planned as step 9)" (https://claude.ai/artifact/9EWPcWvZKSLhFKQzRDunkr). Mockups: https://claude.ai/artifact/GhYVZnwBn6hYpbxQbXM8bG, boards ClusterB, Dial, SwitchA, BindSheet, Telltales.
 
 ## Global Constraints
 
@@ -145,7 +145,7 @@
   - `Lamp(icon, color, on)`
   - `Alert(icon, title, text, bind)`
   - `fun BusModel.cluster(nowUs, faults: FaultState, usUnits: Boolean): ClusterView`
-- Content follows mockup ClusterD:
+- Content follows mockup ClusterB (same signals as the ClusterD data list):
   - Speed is SPN 84 and RPM is SPN 190.
   - Tiles:
     - Coolant SPN 110
@@ -180,7 +180,7 @@
   - Let the route move: it stops with "moving".
 - [ ] Commit "feat: Emulate screen and wiring".
 
-### Task 6: Squircle dial and Cluster D screen
+### Task 6: Squircle dial and Cluster B screen
 
 **Files:**
 - Create: `ui/emulate/SquircleDial.kt`, `ui/emulate/ClusterScreen.kt`
@@ -194,13 +194,7 @@
 - [ ] Tests:
   - `cornersPushOut`: the point at 45° is further from the centre than the point at 0° for the same r.
   - `endsAt225AndMinus45`.
-- [ ] The cluster screen is the ClusterD layout:
-  - lens telltale row
-  - two squircle dials (mph, rpm x100)
-  - a grid of six digital tiles with 14-segment bars
-  - icon alert cards
-  - odometer and hours
-  - a "Bindings" toggle that shows each PGN/SPN under its gauge
+- [ ] The cluster screen is the ClusterB layout (digital bars, flat ISO icons), read from the mockup file when this task starts. The squircle dial is built and tested here for any dial the screen shows, and it stays available to the Dashboard.
 - [ ] Emulator screenshot, then commit "feat: cluster display".
 
 ### Task 7: Switch panel screen and binding sheet
@@ -220,7 +214,7 @@
   - grey: off
 - Blocked switches are greyed with a "BLOCKED" tag. Guarded switches have a red ring.
 - Long-press opens the BindSheet: the Transmit, Readback and Gates sections as in the mockup, with live gate values.
-- Ruling: rocker packs (SwitchA) until Daniel picks a style; the model is shared, so the style can change later.
+- Daniel picked rocker packs (SwitchA).
 - [ ] Emulator check:
   - Regen inhibit sends CM1 every second while on (Live shows 57344 from PHONE).
   - With no ECM readback it shows MISMATCH after 1.5 s.
