@@ -166,6 +166,16 @@ object SpnTable {
     ).associateBy { it.pgn }
 
     private val added: List<PgnDef> = listOf(
+        PgnDef(65274, "B", "Brakes", listOf(
+            sp(116, "Brake Application Pressure", 1, 1, 4.0, 0.0, "kPa"),
+            sp(117, "Brake Primary Pressure", 2, 1, 4.0, 0.0, "kPa"),
+            sp(118, "Brake Secondary Pressure", 3, 1, 4.0, 0.0, "kPa"))),
+        PgnDef(64891, "AT1S", "Aftertreatment 1 Service", listOf(
+            sp(3719, "Aftertreatment 1 DPF Soot Load Percent", 1, 1, 1.0, 0.0, "%"))),
+        PgnDef(64972, "OEL", "Operators External Light Controls", listOf(
+            SpnDef(2876, "Turn Signal Switch", 8, 4, 1.0, 0.0, ""))),
+        PgnDef(65252, "SHUTDN", "Shutdown", listOf(
+            SpnDef(1081, "Engine Wait to Start Lamp", 24, 2, 1.0, 0.0, ""))),
         PgnDef(61454, "AT1IG1", "Aftertreatment 1 Intake Gas 1", listOf(
             sp(3216, "Aftertreatment 1 Intake NOx", 1, 2, 0.05, -200.0, "ppm"))),
         PgnDef(61455, "AT1OG1", "Aftertreatment 1 Outlet Gas 1", listOf(
