@@ -110,7 +110,7 @@ private fun ModuleTab(vm: BusViewModel, emu: EmuUi, onPlayground: () -> Unit, mo
         }
         if (!running) {
             if (!gate.canSend) item {
-                EmuCard { Text("Emulation sends on the simulator only for now. Switch the data source to Simulated to try it.", color = Palette.Amber, fontSize = 13.sp) }
+                EmuCard { Text("Nothing can send right now. Connect the adapter (Health shows the link), or use the simulator.", color = Palette.Amber, fontSize = 13.sp) }
             }
             if (needArm) item {
                 EmuCard {
@@ -155,7 +155,9 @@ private fun ModuleTab(vm: BusViewModel, emu: EmuUi, onPlayground: () -> Unit, mo
                                     .clickable { saText = m.sa.toString() }.padding(horizontal = 8.dp, vertical = 6.dp))
                         }
                     }
-                    Row(Modifier.fillMaxWidth().clickable { pull = !pull }.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (gate.realBus) Text("On the truck: unplug the module you're standing in for. If it is still on the bus, the phone gives way to it.",
+                        color = Palette.Amber, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                    else Row(Modifier.fillMaxWidth().clickable { pull = !pull }.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(pull, { pull = it }, colors = CheckboxDefaults.colors(checkedColor = Palette.Accent))
                         Column {
                             Text("Pull it from the simulator", color = Palette.Text, fontSize = 14.sp)
@@ -167,7 +169,7 @@ private fun ModuleTab(vm: BusViewModel, emu: EmuUi, onPlayground: () -> Unit, mo
             item {
                 val ok = sa != null && gate.canSend && !needArm && (kind != EmuKind.RECORDING || recName != null)
                 HoldButton("Hold 1 s to start", 1000, Palette.Red, enabled = ok) {
-                    vm.startEmulation(kind, sa!!, recs.firstOrNull { it.file.name == recName }?.file, pull)
+                    vm.startEmulation(kind, sa!!, recs.firstOrNull { it.file.name == recName }?.file, pull && !gate.realBus)
                 }
                 Text("The phone claims the address first and backs off if a module answers. It stops if the truck moves, the parking brake is released, or Transmit is disarmed.",
                     color = Palette.TextDim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))

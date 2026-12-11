@@ -71,6 +71,14 @@ fun PlaygroundScreen(vm: BusViewModel, onOpenSafety: () -> Unit, onEmulate: () -
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf<Target?>(null) }
+    var confirmReal by remember { mutableStateOf(false) }
+    if (confirmReal) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirmReal = false },
+        title = { Text("Transmit to the real vehicle?") },
+        text = { Text("Frames you fire and modules you emulate go onto the truck's bus through the adapter. The parking brake, zero speed, blocklist and hold-to-send still apply.", color = Palette.TextDim) },
+        confirmButton = { TextButton(onClick = { vm.setArmed(true); confirmReal = false }) { Text("Arm for this session", color = Palette.Red) } },
+        dismissButton = { TextButton(onClick = { confirmReal = false }) { Text("Cancel") } },
+    )
     var marks by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) { vm.loadLibrary() }
     val make = vm.currentMake()
@@ -93,6 +101,7 @@ fun PlaygroundScreen(vm: BusViewModel, onOpenSafety: () -> Unit, onEmulate: () -
                         Text(
                             when {
                                 replay != null -> "Off during a replay"
+                                armed && gate.realBus -> "Armed: sending to the REAL vehicle"
                                 !safety.armRequired -> "Arming not required (lock off)"
                                 armed -> "Armed for this session"
                                 else -> "Off. Arm to send captured frames"
@@ -100,7 +109,8 @@ fun PlaygroundScreen(vm: BusViewModel, onOpenSafety: () -> Unit, onEmulate: () -
                             color = if (armed || !safety.armRequired) Palette.Amber else Palette.TextDim, fontSize = 13.sp,
                         )
                     }
-                    if (safety.armRequired) Switch(checked = armed, onCheckedChange = vm::setArmed, enabled = replay == null && gate.canSend,
+                    if (safety.armRequired) Switch(checked = armed, onCheckedChange = { on -> if (on && gate.realBus) confirmReal = true else vm.setArmed(on) },
+                        enabled = replay == null && gate.canSend,
                         colors = SwitchDefaults.colors(checkedTrackColor = Palette.Red))
                 }
                 val c = gate.ccvs

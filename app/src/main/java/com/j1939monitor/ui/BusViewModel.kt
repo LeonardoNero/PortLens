@@ -96,7 +96,11 @@ private data class ReplayReq(val file: java.io.File, val startUs: Long)
 data class CaptureState(val running: Boolean, val learning: Boolean, val events: List<com.j1939monitor.playground.CaptureEvent>)
 
 /** Live interlock inputs and whether the source can send at all. */
-data class GateStatus(val ccvs: com.j1939monitor.playground.Ccvs?, val canSend: Boolean)
+data class GateStatus(
+    val ccvs: com.j1939monitor.playground.Ccvs?, val canSend: Boolean,
+    /** Sends go to a real vehicle through the adapter. */
+    val realBus: Boolean = false,
+)
 
 data class ModulesState(val cards: List<ModuleCard>, val links: List<Link>)
 
@@ -208,11 +212,16 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun emuNote(text: String) { gateEvents?.note(gateNow(), com.j1939monitor.model.EventKind.TRANSMIT, text) ?: logEvent(text) }
 
+    /** The simulator, or the adapter while its link is up. */
+    private fun canTransmit(src: com.j1939monitor.bus.FrameSource?) = src is SimSource ||
+        (src is com.j1939monitor.adapter.AdapterSource && src.status.value.state == com.j1939monitor.adapter.AdapterStatus.State.CONNECTED)
+
     /** Ends emulation (bus dispatcher). */
     private fun endEmulation(reason: String) {
         val e = emulator ?: return
         e.stop(reason)
         (frameSource as? SimSource)?.pull(null)
+        _phoneSas.value.forEach { sa -> (frameSource as? com.j1939monitor.adapter.AdapterSource)?.release(sa) }
         emuNote("Emulation stopped: $reason")
         emulator = null
         _phoneSas.value = emptySet()
@@ -227,7 +236,8 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
             when {
                 emulator != null -> return@launch refuse("Already emulating; stop first")
                 _replay.value != null -> return@launch refuse("Off during a replay")
-                src !is SimSource -> return@launch refuse("Emulation sends on the simulator only for now")
+                !canTransmit(src) -> return@launch refuse("No data source that can send. Use the simulator, or connect the adapter")
+                pull && src !is SimSource -> return@launch refuse("Pull works only on the simulator. On a truck, unplug the module first")
                 sa !in 0..253 -> return@launch refuse("Address must be 0 to 253")
                 settings.value.safety.armRequired && !_armed.value -> return@launch refuse("Not armed. Arm Transmit in the Playground first")
             }
@@ -246,18 +256,20 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             // The recording load above suspended: re-check that nothing changed meanwhile.
-            val sim = frameSource as? SimSource
-            if (sim == null || sim !== src || emulator != null || _replay.value != null) return@launch refuse("The data source changed; try again")
+            val out = frameSource
+            if (out == null || out !== src || emulator != null || _replay.value != null) return@launch refuse("The data source changed; try again")
             val m = model
-            if (!pull && m != null && m.recentlyHeard(sa, gateNow())) return@launch refuse("SA $sa is on the bus. Pull it from the simulator, or pick a free address")
-            if (pull) sim.pull(sa)
+            if (!pull && m != null && m.recentlyHeard(sa, gateNow()))
+                return@launch refuse(if (out is SimSource) "SA $sa is on the bus. Pull it from the simulator, or pick a free address"
+                    else "SA $sa is on the bus. Unplug that module first, or pick a free address")
+            if (pull) (out as SimSource).pull(sa)
             val e = com.j1939monitor.emulate.Emulator(source, s.safety)
-            e.start(gateNow()).forEach { sim.send(it) }
+            e.start(gateNow()).forEach { out.send(it) }
             emulator = e; emuSource = source
             _phoneSas.value = setOf(sa)
             _emu.value = EmuUi(e.state, kind, sa, source.label, pull,
                 (source as? com.j1939monitor.emulate.SwitchPanel)?.defs.orEmpty(), emptySet(), emptyMap(), null)
-            emuNote("Emulation started: ${source.label}${if (pull) " (pulled from the simulator)" else ""}")
+            emuNote("Emulation started: ${source.label}${if (pull) " (pulled from the simulator)" else ""}${if (out is com.j1939monitor.adapter.AdapterSource) " on the real bus" else ""}")
         }
     }
 
@@ -381,6 +393,12 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                     events.source(rec?.let { r -> replayReq!!.startUs.coerceIn(r.frames.first().tUs, r.frames.last().tUs) } ?: 0, sim.label)
                     frameSource = sim
                     coroutineScope {
+                        adapter?.onTxProblem = { sa, why ->
+                            viewModelScope.launch(busDispatcher) {
+                                emuNote("Transmit problem: $why")
+                                if (sa in _phoneSas.value) endEmulation(why)
+                            }
+                        }
                         if (adapter != null) launch {
                             var last: com.j1939monitor.adapter.AdapterStatus.State? = null
                             adapter.status.collect { st ->
@@ -426,7 +444,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                                     _emu.value = _emu.value.copy(readback = p.readback(model, now))
                                 }
                                 _cluster.value = model.cluster(now, _faults.value!!, s.usUnits)
-                                _gate.value = GateStatus(model.ccvs(now, _phoneSas.value), rec == null && frameSource is SimSource)
+                                _gate.value = GateStatus(model.ccvs(now, _phoneSas.value), rec == null && canTransmit(frameSource), frameSource is com.j1939monitor.adapter.AdapterSource)
                                 if (tick++ % 4 == 0) baseline?.let { b -> _baseline.value = BaselineState(b.name, model.diff(b, now), null) }
                                 _dash.value = DashState(model.dashSnapshot(now, keys, s.usUnits, s.rangeOverrides, snap.vin), picked.isEmpty(), snap.vin)
                                 delay(250)

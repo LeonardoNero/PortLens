@@ -30,8 +30,8 @@ data class AdapterStatus(
 ) { enum class State { IDLE, CONNECTING, CONNECTED, FAILED } }
 
 /**
- * A NEXIQ USB-Link 2 over Bluetooth, listen-only. It never claims an address to read. Diagnostic requests go out
- * from SA 249; if the driver refuses an unclaimed sender, 249 is claimed for that request only and released.
+ * A NEXIQ USB-Link 2 over Bluetooth. It reads without claiming an address. Diagnostic requests go out from SA 249
+ * unclaimed. Frames from the Playground and module emulation go out only through [send], after the app's gates.
  */
 class AdapterSource(private val context: Context, private val mac: String, private val deviceName: String) : FrameSource {
     override val label: String = "NEXIQ USB-Link 2 · $deviceName"
@@ -42,8 +42,44 @@ class AdapterSource(private val context: Context, private val mac: String, priva
 
     override fun request(pgn: Int, da: Int) { requests.add(pgn to da) }
 
-    /** Playground sends to a real vehicle are not enabled yet. */
-    override fun send(f: Frame): Boolean = false
+    private val outgoing = ConcurrentLinkedQueue<Frame>()
+    private val releases = ConcurrentLinkedQueue<Int>()
+
+    /** Told about every send the driver refused or address claim it lost: (source address, why). */
+    @Volatile var onTxProblem: ((Int, String) -> Unit)? = null
+
+    /** Queues [f] for the real bus. The app's gates have already passed it; false only when no link is up. */
+    override fun send(f: Frame): Boolean {
+        if (_status.value.state != AdapterStatus.State.CONNECTED) return false
+        outgoing.add(f); return true
+    }
+
+    /** Gives an address back that emulation claimed. */
+    fun release(sa: Int) { releases.add(sa) }
+
+    /** Hands queued frames to the driver; what went out comes back as local echo (the driver's echo is off). */
+    private fun transmit(client: Int, nowUs: Long, out: MutableList<Frame>) {
+        while (true) {
+            val sa = releases.poll() ?: break
+            Rp1210Native.command(Rp1210Native.CMD_RELEASE_ADDRESS, client, byteArrayOf(sa.toByte()))
+        }
+        while (true) {
+            val f = outgoing.poll() ?: break
+            when (val a = AdapterTx.plan(f)) {
+                is TxAction.Refuse -> onTxProblem?.invoke(f.sa, a.why)
+                is TxAction.Claim -> {
+                    val r = Rp1210Native.command(Rp1210Native.CMD_PROTECT_ADDRESS, client, a.payload)
+                    if (r == 0) out += Frame(nowUs, 60928, f.priority, f.sa, 255, f.data)
+                    else onTxProblem?.invoke(f.sa, "Address ${f.sa} could not be claimed: ${Rp1210Native.errorText(r)} ($r)")
+                }
+                is TxAction.Send -> {
+                    val r = Rp1210Native.send(client, a.message)
+                    if (AdapterTx.ok(r)) out += Frame(nowUs, f.pgn, f.priority, f.sa, f.da, f.data)
+                    else onTxProblem?.invoke(f.sa, "Send of PGN ${f.pgn} from SA ${f.sa} refused: ${Rp1210Native.errorText(r)} ($r)")
+                }
+            }
+        }
+    }
 
     private fun set(s: AdapterStatus.State, detail: String) { _status.value = _status.value.copy(state = s, detail = detail) }
 
@@ -99,9 +135,10 @@ class AdapterSource(private val context: Context, private val mac: String, priva
                     while (true) {
                         val (pgn, da) = requests.poll() ?: break
                         val r = sendRequest(client, pgn, da)
-                        if (r == 0) out += requestFrame(pgn, da, lastUs)
+                        if (AdapterTx.ok(r)) out += requestFrame(pgn, da, lastUs)
                         else _status.value = _status.value.copy(detail = "Request for PGN $pgn refused: ${Rp1210Native.errorText(r)}")
                     }
+                    transmit(client, lastUs, out)
                     val n = Rp1210Native.readBatch(client, buf)
                     if (n < 0) {
                         failures++

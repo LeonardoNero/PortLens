@@ -13,7 +13,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "0.2.0"
+        versionName = "0.3.0"
         externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=none") } }
     }
     ndkVersion = "27.2.12479018"

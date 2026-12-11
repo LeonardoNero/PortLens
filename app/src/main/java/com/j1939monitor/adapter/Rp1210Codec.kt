@@ -1,5 +1,7 @@
 package com.j1939monitor.adapter
 
+import com.j1939monitor.bus.Frame
+
 /** One J1939 message as the RP1210 driver delivers it (echo off). */
 class RawMessage(val tsUs: Long, val pgn: Int, val priority: Int, val sa: Int, val da: Int, val data: ByteArray)
 
@@ -63,4 +65,27 @@ data class HwStatus(val located: Boolean, val linkActive: Boolean, val traffic: 
             return HwStatus(hw and 0x01 != 0, j and 0x01 != 0, j and 0x02 != 0, j and 0x04 != 0)
         }
     }
+}
+
+sealed class TxAction {
+    /** Claim [sa] through the driver (RP1210 Protect J1939 Address), so it answers contention for us. */
+    class Claim(val sa: Int, val payload: ByteArray) : TxAction()
+    class Send(val message: ByteArray) : TxAction()
+    class Refuse(val why: String) : TxAction()
+}
+
+/** How a frame the app wants on the bus is handed to the RP1210 driver. */
+object AdapterTx {
+    /** J1939 transport carries at most 1785 bytes. */
+    const val MAX_DATA = 1785
+
+    fun plan(f: Frame): TxAction = when {
+        f.pgn == 60928 && f.data.size != 8 -> TxAction.Refuse("An address claim needs an 8-byte NAME")
+        f.pgn == 60928 -> TxAction.Claim(f.sa, Rp1210Codec.claim(f.sa, f.data))
+        f.data.size > MAX_DATA -> TxAction.Refuse("Message is ${f.data.size} bytes; J1939 allows $MAX_DATA")
+        else -> TxAction.Send(Rp1210Codec.encode(f.pgn, f.priority, f.sa, f.da, f.data))
+    }
+
+    /** RP1210 send returns a negative error code; zero or a positive message id means it was accepted. */
+    fun ok(code: Int) = code >= 0
 }
