@@ -39,6 +39,9 @@ data class Settings(
     /** File name in the recordings folder used as the known-good baseline. */
     val baselineFile: String? = null,
     val safety: com.j1939monitor.playground.Safety = com.j1939monitor.playground.Safety(),
+    /** The paired NEXIQ adapter's Bluetooth address and name. */
+    val adapterMac: String? = null,
+    val adapterName: String? = null,
 )
 
 internal fun encodeOverrides(m: Map<String, Pair<Double, Double>>): String =
@@ -74,6 +77,8 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         val overrides = stringPreferencesKey("range_overrides")
         val baseline = stringPreferencesKey("baseline_file")
         val safety = stringPreferencesKey("playground_safety")
+        val adapterMac = stringPreferencesKey("adapter_mac")
+        val adapterName = stringPreferencesKey("adapter_name")
     }
 
     private inline fun <reified E : Enum<E>> Preferences.enumOr(key: Preferences.Key<String>, default: E): E =
@@ -102,6 +107,8 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
             rangeOverrides = decodeOverrides(p[K.overrides]),
             baselineFile = p[K.baseline]?.takeIf { it.isNotEmpty() },
             safety = com.j1939monitor.playground.Safety.decode(p[K.safety]),
+            adapterMac = p[K.adapterMac]?.takeIf { it.isNotEmpty() },
+            adapterName = p[K.adapterName]?.takeIf { it.isNotEmpty() },
         )
     }
 
@@ -128,5 +135,7 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         this[K.overrides] = encodeOverrides(s.rangeOverrides)
         if (s.baselineFile == null) remove(K.baseline) else this[K.baseline] = s.baselineFile
         this[K.safety] = s.safety.encode()
+        if (s.adapterMac == null) remove(K.adapterMac) else this[K.adapterMac] = s.adapterMac
+        if (s.adapterName == null) remove(K.adapterName) else this[K.adapterName] = s.adapterName
     }
 }

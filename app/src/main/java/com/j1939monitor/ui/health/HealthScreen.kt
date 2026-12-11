@@ -61,6 +61,7 @@ fun HealthScreen(vm: BusViewModel, message: String?, onShowLog: (String) -> Unit
     val state by vm.health.collectAsStateWithLifecycle()
     val logging by vm.logging.collectAsStateWithLifecycle()
     val live by vm.live.collectAsStateWithLifecycle()
+    val adapterSt by vm.adapterStatus.collectAsStateWithLifecycle()
     var sheet by rememberSaveable { mutableStateOf<String?>(null) }
     val h = state
     if (h == null) {
@@ -153,7 +154,15 @@ fun HealthScreen(vm: BusViewModel, message: String?, onShowLog: (String) -> Unit
                 Text("ADAPTER", color = Palette.TextDim, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 InfoRow("Source", live?.sourceLabel ?: "–")
                 InfoRow("Connected", elapsed(nowMs - vm.connectedAtMs))
-                InfoRow("Model, serial, firmware", "Shown when the adapter is connected")
+                val ad = adapterSt
+                if (ad == null) InfoRow("Model, serial, firmware", "Shown when the adapter is connected")
+                else {
+                    InfoRow("Link", "${ad.state.name.lowercase()} · ${ad.detail}")
+                    ad.versions?.split(';')?.let { v -> InfoRow("API, driver, firmware", v.joinToString(" · ")) }
+                    ad.hw?.let { hw -> InfoRow("J1939 status", listOfNotNull("link".takeIf { hw.linkActive }, "traffic".takeIf { hw.traffic }, "BUS OFF".takeIf { hw.busOff }).joinToString(", ").ifEmpty { "no link" }) }
+                    InfoRow("Messages read", ad.messages.toString())
+                    if (ad.readErrors > 0) InfoRow("Read errors", ad.readErrors.toString())
+                }
             }
         }
         item { OutlinedButton(onClick = vm::resetHealth, modifier = Modifier.fillMaxWidth()) { Text("Reset counters") } }

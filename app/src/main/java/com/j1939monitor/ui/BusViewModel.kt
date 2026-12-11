@@ -85,10 +85,13 @@ data class LogState(val rows: List<LogRow>, val buffered: Int)
 
 data class DashState(val gauges: List<GaugeState>, val usingDefault: Boolean, val vin: String?)
 
+private data class SourceKey(val source: DataSource, val profile: com.j1939monitor.sim.BusProfile, val faults: Boolean, val mac: String?, val name: String?)
+
 class BusViewModel(app: Application) : AndroidViewModel(app) {
     private val store = SettingsStore(app)
 
     val settings: StateFlow<Settings> = store.settings.stateIn(viewModelScope, SharingStarted.Eagerly, Settings())
+    private val _permTick = MutableStateFlow(0)
 
     private val _live = MutableStateFlow<LiveSnapshot?>(null)
     val live: StateFlow<LiveSnapshot?> = _live.asStateFlow()
@@ -174,6 +177,25 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var frameSource: FrameSource? = null
 
     /** Shown in place of data when the chosen source cannot run yet. */
+    private val _adapter = MutableStateFlow<com.j1939monitor.adapter.AdapterStatus?>(null)
+    /** The adapter link while the adapter is the data source. */
+    val adapterStatus: StateFlow<com.j1939monitor.adapter.AdapterStatus?> = _adapter.asStateFlow()
+
+    fun bluetoothAllowed(): Boolean = android.os.Build.VERSION.SDK_INT < 31 ||
+        androidx.core.content.ContextCompat.checkSelfPermission(getApplication(), android.Manifest.permission.BLUETOOTH_CONNECT) ==
+        android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    /** Paired Bluetooth devices as (name, address), adapters first. Needs [bluetoothAllowed]. */
+    @android.annotation.SuppressLint("MissingPermission")
+    fun pairedDevices(): List<Pair<String, String>> = runCatching {
+        val bt = getApplication<Application>().getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter
+        bt?.bondedDevices.orEmpty().map { (it.name ?: it.address) to it.address }
+            .sortedByDescending { it.first.startsWith("USBL", ignoreCase = true) }
+    }.getOrDefault(emptyList())
+
+    /** Re-reads permission after the user answers, so a waiting adapter source starts. */
+    fun permissionChanged() { _permTick.value++ }
+
     private val _sourceMessage = MutableStateFlow<String?>(null)
     val sourceMessage: StateFlow<String?> = _sourceMessage.asStateFlow()
 
@@ -182,9 +204,10 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
-            combine(settings.map { Triple(it.source, it.profile, it.faultScenario) }.distinctUntilChanged(), _replayReq) { a, r -> a to r }
+            combine(settings.map { SourceKey(it.source, it.profile, it.faultScenario, it.adapterMac, it.adapterName) }.distinctUntilChanged(), _replayReq, _permTick) { a, r, _ -> a to r }
                 .collectLatest { (t, replayReq) ->
-                    val (source, profile, faults) = t
+                    val (source, profile, faults, adapterMac, adapterName) = t
+                    _adapter.value = null
                     _live.value = null
                     _dash.value = null
                     _faults.value = null
@@ -203,10 +226,15 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                     val rec = replayReq?.let { r -> withContext(Dispatchers.IO) { loadRecording(r.file) } }
                     if (replayReq != null && rec == null) { _replayReq.value = null; return@collectLatest }
                     if (rec == null) _replay.value = null
-                    if (rec == null && source != DataSource.SIMULATED) {
-                        _sourceMessage.value = "Adapter support arrives in the next build."
-                        return@collectLatest
-                    }
+                    val adapter = if (rec == null && source == DataSource.ADAPTER) {
+                        val why = when {
+                            adapterMac == null -> "Pick the paired adapter in Settings › Connection."
+                            !bluetoothAllowed() -> "Allow Nearby devices (Bluetooth) for this app, in Settings › Connection."
+                            else -> null
+                        }
+                        if (why != null) { _sourceMessage.value = why; return@collectLatest }
+                        com.j1939monitor.adapter.AdapterSource(getApplication(), adapterMac!!, adapterName ?: adapterMac)
+                    } else null
                     _sourceMessage.value = null
                     val model = BusModel()
                     val clock = SourceClock()
@@ -224,7 +252,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                     val sim: FrameSource = if (rec != null && replayReq != null) {
                         _replay.value = ReplayState(replayReq.file, rec.source, rec.frames.first().tUs, rec.frames.last().tUs, rec.marks, control)
                         ReplaySource(rec, replayReq.startUs.coerceIn(rec.frames.first().tUs, rec.frames.last().tUs), control)
-                    } else SimSource(profile, faults)
+                    } else adapter ?: SimSource(profile, faults)
                     val nowFn: () -> Long = if (rec != null) ({ control.positionUs.value }) else ({ clock.now(System.nanoTime()) })
                     withContext(busDispatcher) { gateNow = nowFn; gateEvents = events }
                     if (wasLogging) withContext(busDispatcher) {
@@ -233,6 +261,16 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                     events.source(rec?.let { r -> replayReq!!.startUs.coerceIn(r.frames.first().tUs, r.frames.last().tUs) } ?: 0, sim.label)
                     frameSource = sim
                     coroutineScope {
+                        if (adapter != null) launch {
+                            var last: com.j1939monitor.adapter.AdapterStatus.State? = null
+                            adapter.status.collect { st ->
+                                _adapter.value = st
+                                if (st.state != last) {
+                                    last = st.state
+                                    withContext(busDispatcher) { events.note(nowFn(), com.j1939monitor.model.EventKind.ADAPTER, st.detail) }
+                                }
+                            }
+                        }
                         launch(busDispatcher) {
                             sim.frames().collect { batch ->
                                 model.ingest(batch)

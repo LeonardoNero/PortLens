@@ -1,5 +1,7 @@
 package com.j1939monitor.ui.settings
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -59,11 +61,13 @@ private data class Note(val text: String) : Row
 private data class Action(val title: String, val sub: String, val run: (BusViewModel) -> Unit) : Row
 private data class Info(val title: String, val value: String) : Row
 private data object SafetyBlock : Row
+private data object AdapterPick : Row
 
 private fun rows(): List<Row> = buildList {
     add(Header(SettingsGroup.CONNECTION))
     add(Choice("Simulated vehicle", "Read-only school bus profiles", { it.source == DataSource.SIMULATED }, { it.copy(source = DataSource.SIMULATED) }))
-    add(Choice("NEXIQ adapter", "Arrives in the next build", { it.source == DataSource.ADAPTER }, { it.copy(source = DataSource.ADAPTER) }))
+    add(Choice("NEXIQ adapter", "USB-Link 2 over Bluetooth, listen-only", { it.source == DataSource.ADAPTER }, { it.copy(source = DataSource.ADAPTER) }))
+    add(AdapterPick)
     BusProfile.entries.forEach { p ->
         add(Choice(p.label, if (p == BusProfile.IH_CE_B67) "DPF and SCR, NOx sensors" else "EGR and DPF, no SCR", { it.profile == p }, { it.copy(profile = p) }))
     }
@@ -151,6 +155,7 @@ fun SettingsScreen(start: SettingsGroup, vm: BusViewModel, modifier: Modifier = 
                     is Action -> SettingRow(r.title, r.sub, onClick = { r.run(vm) }) {}
                     is Info -> SettingRow(r.title, "", onClick = null) { Text(r.value, color = Palette.TextDim) }
                     SafetyBlock -> com.j1939monitor.ui.playground.SafetySettings(settings.safety, vm::saveSafety)
+                    AdapterPick -> AdapterPicker(vm, settings.adapterName)
                 }
             }
         }
@@ -173,4 +178,39 @@ private fun SettingRow(title: String, sub: String, onClick: (() -> Unit)?, trail
         trailing()
     }
     androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 4.dp))
+}
+
+/** Picks the paired adapter from the phone's bonded Bluetooth devices, asking for Nearby devices permission first. */
+@Composable
+private fun AdapterPicker(vm: BusViewModel, current: String?) {
+    var open by remember { mutableStateOf(false) }
+    var devices by remember { mutableStateOf(emptyList<Pair<String, String>>()) }
+    val perms = if (android.os.Build.VERSION.SDK_INT >= 31)
+        arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_SCAN)
+    else arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION)
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) {
+        vm.permissionChanged()
+        if (vm.bluetoothAllowed()) { devices = vm.pairedDevices(); open = true }
+    }
+    SettingRow("Paired adapter", current ?: "None picked. Pair it in Android's Bluetooth settings first", onClick = {
+        if (vm.bluetoothAllowed()) { devices = vm.pairedDevices(); open = true } else ask.launch(perms)
+    }) { Text(if (current == null) "Pick" else "Change", color = Palette.Accent) }
+    if (open) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text("Paired Bluetooth devices") },
+        text = {
+            Column {
+                if (devices.isEmpty()) Text("No paired devices. Pair the USB-Link 2 in Android's Bluetooth settings, then come back.", color = Palette.TextDim)
+                devices.forEach { (name, mac) ->
+                    Column(Modifier.fillMaxWidth().clickable {
+                        vm.updateSettings { it.copy(adapterMac = mac, adapterName = name) }; open = false
+                    }.padding(vertical = 10.dp)) {
+                        Text(name, color = Palette.Text, fontSize = 15.sp)
+                        Text(mac, color = Palette.TextDim, fontSize = 12.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { open = false }) { Text("Close") } },
+    )
 }
