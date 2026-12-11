@@ -1,6 +1,7 @@
 package com.j1939monitor.ui.live
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
@@ -76,7 +77,7 @@ internal fun filterModules(modules: List<ModuleRow>, q: String): List<ModuleRow>
 }
 
 @Composable
-fun LiveScreen(snap: LiveSnapshot?, message: String?, highlightChanged: Boolean, modifier: Modifier = Modifier, onFilterLog: (String) -> Unit = {}) {
+fun LiveScreen(snap: LiveSnapshot?, message: String?, highlightChanged: Boolean, modifier: Modifier = Modifier, phone: Set<Int> = emptySet(), onFilterLog: (String) -> Unit = {}) {
     // Saved state sits above the empty check so a source restart (null snapshot) never drops it.
     var query by rememberSaveable { mutableStateOf("") }
     var openModules by rememberSavedSet<Int>()
@@ -110,6 +111,7 @@ fun LiveScreen(snap: LiveSnapshot?, message: String?, highlightChanged: Boolean,
                 val open = searching || m.sa in openModules
                 ModuleCard(
                     m = m,
+                    phone = m.sa in phone,
                     open = open,
                     onToggle = { openModules = if (m.sa in openModules) openModules - m.sa else openModules + m.sa },
                     isPgnOpen = { p -> searching || pgnKey(m.sa, p) in openPgns },
@@ -128,6 +130,7 @@ fun LiveScreen(snap: LiveSnapshot?, message: String?, highlightChanged: Boolean,
 @Composable
 private fun ModuleCard(
     m: ModuleRow,
+    phone: Boolean,
     open: Boolean,
     onToggle: () -> Unit,
     isPgnOpen: (Int) -> Boolean,
@@ -142,7 +145,12 @@ private fun ModuleCard(
         ) {
             Text(m.sa.toString(), color = Palette.Accent, fontFamily = Mono, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.width(36.dp))
             Column(Modifier.weight(1f)) {
-                Text(m.name, color = Palette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(m.name, color = Palette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    // The phone itself is sending as this address (module emulation).
+                    if (phone) Text("PHONE", color = Palette.Amber, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = Mono,
+                        modifier = Modifier.padding(start = 6.dp).border(1.dp, Palette.Amber, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
+                }
                 Text("${m.pgns.size} PGNs  ·  ${"%.0f".format(m.msgPerSec)} msg/s", color = Palette.TextDim, fontSize = 12.sp, fontFamily = Mono)
             }
             Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = if (open) "Collapse" else "Expand", tint = Palette.TextDim)

@@ -60,7 +60,7 @@ private fun pgnName(p: Int) = SpnTable.info(p).let { (a, n) -> if (a == "?") "PG
 private sealed interface Target { data class Ev(val e: CaptureEvent) : Target; data class Lib(val e: LibEntry) : Target }
 
 @Composable
-fun PlaygroundScreen(vm: BusViewModel, onOpenSafety: () -> Unit, modifier: Modifier = Modifier) {
+fun PlaygroundScreen(vm: BusViewModel, onOpenSafety: () -> Unit, onEmulate: () -> Unit = {}, modifier: Modifier = Modifier) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val armed by vm.armed.collectAsStateWithLifecycle()
     val cap by vm.captureState.collectAsStateWithLifecycle()
@@ -79,6 +79,12 @@ fun PlaygroundScreen(vm: BusViewModel, onOpenSafety: () -> Unit, modifier: Modif
 
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { SafetyBanner(safety) }
+        item {
+            Column(Modifier.fillMaxWidth().background(Palette.Surface, RoundedCornerShape(12.dp)).clickable(onClick = onEmulate).padding(12.dp)) {
+                Text("Emulate a module ›", color = Palette.Accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text("Stand in for a module, run the switch pack, or watch the cluster", color = Palette.TextDim, fontSize = 13.sp)
+            }
+        }
         item {
             Card {
                 Row(verticalAlignment = Alignment.CenterVertically) {

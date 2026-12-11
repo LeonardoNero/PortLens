@@ -71,6 +71,7 @@ enum class Screen(val title: String, val plan: Int, val settingsGroup: SettingsG
     BASELINE("Baseline", 7, SettingsGroup.CONNECTION),
     RECORDINGS("Recordings", 7, SettingsGroup.CONNECTION),
     PLAYGROUND("Playground", 8, SettingsGroup.PLAYGROUND),
+    EMULATE("Emulate", 9, SettingsGroup.PLAYGROUND),
 }
 
 private val tabs = listOf(
@@ -80,7 +81,7 @@ private val tabs = listOf(
     Screen.LOG to Icons.AutoMirrored.Filled.ListAlt,
     Screen.HEALTH to Icons.Filled.MonitorHeart,
 )
-private val overflow = listOf(Screen.MODULES, Screen.TIMELINE, Screen.BASELINE, Screen.RECORDINGS, Screen.PLAYGROUND)
+private val overflow = listOf(Screen.MODULES, Screen.TIMELINE, Screen.BASELINE, Screen.RECORDINGS, Screen.PLAYGROUND, Screen.EMULATE)
 
 @Composable
 fun App(vm: BusViewModel = viewModel()) {
@@ -89,6 +90,7 @@ fun App(vm: BusViewModel = viewModel()) {
     val message by vm.sourceMessage.collectAsStateWithLifecycle()
     val dash by vm.dash.collectAsStateWithLifecycle()
     val faults by vm.faults.collectAsStateWithLifecycle()
+    val phoneSas by vm.phoneSas.collectAsStateWithLifecycle()
     var screen by rememberSaveable { mutableStateOf(Screen.LIVE) }
     var lastTab by rememberSaveable { mutableStateOf(Screen.LIVE) }
     var settingsAt by rememberSaveable { mutableStateOf<SettingsGroup?>(null) }
@@ -160,14 +162,15 @@ fun App(vm: BusViewModel = viewModel()) {
             // Keeps each pane's saved UI state (expanded rows, search) while another screen is showing.
             saveable.SaveableStateProvider(screen.name) {
                 when (screen) {
-                    Screen.LIVE -> LiveScreen(live, message, settings.highlightChanged, mod) { f -> vm.setLogFilter(f); vm.setPaused(false); screen = Screen.LOG; lastTab = Screen.LOG }
+                    Screen.LIVE -> LiveScreen(live, message, settings.highlightChanged, mod, phone = phoneSas) { f -> vm.setLogFilter(f); vm.setPaused(false); screen = Screen.LOG; lastTab = Screen.LOG }
                     Screen.DASH -> DashScreen(dash, settings.gaugeColumns, message, vm, mod)
                     Screen.FAULTS -> FaultsScreen(faults, message, vm, mod)
                     Screen.LOG -> LogScreen(vm, message, mod)
                     Screen.MODULES -> ModulesScreen(vm, message, onShowLog = { f -> vm.setLogFilter(f); vm.setPaused(false); screen = Screen.LOG; lastTab = Screen.LOG }, modifier = mod)
                     Screen.TIMELINE -> TimelineScreen(vm, onShowLog = { f -> vm.setLogFilter(f); vm.setPaused(false); screen = Screen.LOG; lastTab = Screen.LOG }, modifier = mod)
                     Screen.RECORDINGS -> RecordingsScreen(vm, mod)
-                    Screen.PLAYGROUND -> PlaygroundScreen(vm, onOpenSafety = { settingsAt = SettingsGroup.PLAYGROUND }, modifier = mod)
+                    Screen.PLAYGROUND -> PlaygroundScreen(vm, onOpenSafety = { settingsAt = SettingsGroup.PLAYGROUND }, onEmulate = { screen = Screen.EMULATE }, modifier = mod)
+                    Screen.EMULATE -> com.j1939monitor.ui.emulate.EmulateScreen(vm, onPlayground = { screen = Screen.PLAYGROUND }, modifier = mod)
                     Screen.BASELINE -> BaselineScreen(vm, mod)
                     Screen.HEALTH -> HealthScreen(vm, message, onShowLog = { f -> vm.setLogFilter(f); vm.setPaused(false); screen = Screen.LOG; lastTab = Screen.LOG }, modifier = mod)
                     else -> Placeholder(screen.title, "Arrives in build step ${screen.plan}", mod)

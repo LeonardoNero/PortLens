@@ -1,5 +1,6 @@
 package com.j1939monitor.ui
 
+import com.j1939monitor.emulate.cluster
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -63,6 +64,25 @@ import com.j1939monitor.recording.importRecording
 import kotlinx.coroutines.flow.combine
 
 data class RecordingState(val running: Boolean, val startedMs: Long, val bytes: Long, val marks: Int, val error: String?)
+
+enum class EmuKind(val label: String) {
+    PROFILE("Generated from the simulator profile"),
+    RECORDING("Replayed from a recording"),
+    SWITCHES("Switch panel"),
+}
+
+/** What the Emulate screen shows. */
+data class EmuUi(
+    val state: com.j1939monitor.emulate.EmuState = com.j1939monitor.emulate.EmuState.Idle,
+    val kind: EmuKind? = null,
+    val sa: Int? = null,
+    val label: String? = null,
+    val pulled: Boolean = false,
+    val switches: List<com.j1939monitor.emulate.SwitchDef> = emptyList(),
+    val on: Set<String> = emptySet(),
+    val readback: Map<String, com.j1939monitor.emulate.Readback> = emptyMap(),
+    val message: String? = null,
+)
 
 data class RecordingInfo(val file: java.io.File, val startWallMs: Long, val source: String, val bytes: Long)
 
@@ -173,6 +193,94 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The running model; touched only on [busDispatcher]. */
     private var model: BusModel? = null
+
+    // Emulation: touched on busDispatcher only.
+    private var emulator: com.j1939monitor.emulate.Emulator? = null
+    private var emuSource: com.j1939monitor.emulate.EmuSource? = null
+    private val _emu = MutableStateFlow(EmuUi())
+    val emuState: StateFlow<EmuUi> = _emu.asStateFlow()
+    private val _phoneSas = MutableStateFlow<Set<Int>>(emptySet())
+    /** Addresses the phone is sending as; Live tags them PHONE. */
+    val phoneSas: StateFlow<Set<Int>> = _phoneSas.asStateFlow()
+    private val _cluster = MutableStateFlow<com.j1939monitor.emulate.ClusterView?>(null)
+    val cluster: StateFlow<com.j1939monitor.emulate.ClusterView?> = _cluster.asStateFlow()
+
+    private fun emuNote(text: String) { gateEvents?.note(gateNow(), com.j1939monitor.model.EventKind.TRANSMIT, text) ?: logEvent(text) }
+
+    /** Ends emulation (bus dispatcher). */
+    private fun endEmulation(reason: String) {
+        val e = emulator ?: return
+        e.stop(reason)
+        (frameSource as? SimSource)?.pull(null)
+        emuNote("Emulation stopped: $reason")
+        emulator = null
+        _phoneSas.value = emptySet()
+        _emu.value = _emu.value.copy(state = e.state, pulled = false)
+    }
+
+    /** Starts emulating one module at [sa]. The UI's 1 s hold comes first. */
+    fun startEmulation(kind: EmuKind, sa: Int, recFile: java.io.File?, pull: Boolean) {
+        viewModelScope.launch(busDispatcher) {
+            val src = frameSource
+            fun refuse(why: String) { _emu.value = _emu.value.copy(message = why); emuNote("Emulation refused: $why") }
+            when {
+                emulator != null -> return@launch refuse("Already emulating; stop first")
+                _replay.value != null -> return@launch refuse("Off during a replay")
+                src !is SimSource -> return@launch refuse("Emulation sends on the simulator only for now")
+                sa !in 0..253 -> return@launch refuse("Address must be 0 to 253")
+                settings.value.safety.armRequired && !_armed.value -> return@launch refuse("Not armed. Arm Transmit in the Playground first")
+            }
+            val s = settings.value
+            val source: com.j1939monitor.emulate.EmuSource = when (kind) {
+                EmuKind.PROFILE -> com.j1939monitor.emulate.ProfileEmu(s.profile, sa, s.faultScenario)
+                EmuKind.RECORDING -> {
+                    val rec = recFile?.let { f -> withContext(Dispatchers.IO) { loadRecording(f) } }
+                        ?: return@launch refuse("Pick a recording")
+                    com.j1939monitor.emulate.RecordingEmu(rec, sa)
+                }
+                EmuKind.SWITCHES -> {
+                    val make = currentMake()
+                    val learned = _library.value.filter { it.make == make && it.name.isNotBlank() }.map { com.j1939monitor.emulate.learnedSwitch(it) }
+                    com.j1939monitor.emulate.SwitchPanel(sa, com.j1939monitor.emulate.Catalog.switches + learned)
+                }
+            }
+            val sim = frameSource as SimSource
+            if (pull) sim.pull(sa)
+            val e = com.j1939monitor.emulate.Emulator(source, s.safety)
+            e.start(gateNow()).forEach { sim.send(it) }
+            emulator = e; emuSource = source
+            _phoneSas.value = setOf(sa)
+            _emu.value = EmuUi(e.state, kind, sa, source.label, pull,
+                (source as? com.j1939monitor.emulate.SwitchPanel)?.defs.orEmpty(), emptySet(), emptyMap(), null)
+            emuNote("Emulation started: ${source.label}${if (pull) " (pulled from the simulator)" else ""}")
+        }
+    }
+
+    fun stopEmulation(reason: String = "Stopped by you") { viewModelScope.launch(busDispatcher) { endEmulation(reason) } }
+
+    fun setSwitch(id: String, on: Boolean) {
+        viewModelScope.launch(busDispatcher) {
+            val p = emuSource as? com.j1939monitor.emulate.SwitchPanel ?: return@launch
+            if (emulator == null) return@launch
+            p.set(id, on, gateNow())
+            val d = p.defs.firstOrNull { it.id == id }
+            if (d != null) emuNote("Switch ${d.name} ${if (on) "on" else "off"} (SA ${p.sa})")
+            _emu.value = _emu.value.copy(on = p.defs.filter { p.isOn(it.id) }.map { it.id }.toSet())
+        }
+    }
+
+    /** Called with each batch on the bus dispatcher. */
+    private fun emuTick(batch: List<com.j1939monitor.bus.Frame>, now: Long, m: BusModel, replaying: Boolean) {
+        val e = emulator ?: return
+        batch.forEach(e::onBus)
+        val out = e.tick(now, _armed.value, replaying, m.ccvs(now))
+        val src = frameSource
+        out.forEach { f -> src?.send(f) }
+        val st = e.state
+        if (st is com.j1939monitor.emulate.EmuState.Stopped) { endEmulation(st.reason); return }
+        val p = emuSource as? com.j1939monitor.emulate.SwitchPanel
+        _emu.value = _emu.value.copy(state = st, on = p?.let { pp -> pp.defs.filter { pp.isOn(it.id) }.map { it.id }.toSet() } ?: emptySet())
+    }
     @Volatile private var vin: String? = null
     @Volatile private var frameSource: FrameSource? = null
 
@@ -222,6 +330,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                     vin = null
                     frameSource = null
                     _armed.value = false
+                    withContext(busDispatcher) { endEmulation("Data source changed") }
                     withContext(busDispatcher) { capture.stop(); _capture.value = CaptureState(false, false, emptyList()) }
                     val rec = replayReq?.let { r -> withContext(Dispatchers.IO) { loadRecording(r.file) } }
                     if (replayReq != null && rec == null) { _replayReq.value = null; return@collectLatest }
@@ -274,6 +383,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                         launch(busDispatcher) {
                             sim.frames().collect { batch ->
                                 model.ingest(batch)
+                                emuTick(batch, nowFn(), model, rec != null)
                                 if (capture.running) batch.forEach(capture::onFrame)
                                 clock.onIngest(model.lastUs, System.nanoTime())
                                 writer?.let { w -> batch.forEach(w::frame); w.flush(); checkWriter() }
@@ -301,6 +411,10 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                                 events.drainNew().forEach { logEvent("[${it.kind.label}] ${clockLabel(it.tUs)}  ${it.text}") }
                                 _events.value = events.events
                                 if (capture.running || _capture.value.running) _capture.value = CaptureState(capture.running, capture.learning(now), capture.events)
+                                (emuSource as? com.j1939monitor.emulate.SwitchPanel)?.takeIf { emulator != null }?.let { p ->
+                                    _emu.value = _emu.value.copy(readback = p.readback(model, now))
+                                }
+                                _cluster.value = model.cluster(now, _faults.value!!, s.usUnits)
                                 _gate.value = GateStatus(model.ccvs(now), rec == null && frameSource is SimSource)
                                 if (tick++ % 4 == 0) baseline?.let { b -> _baseline.value = BaselineState(b.name, model.diff(b, now), null) }
                                 _dash.value = DashState(model.dashSnapshot(now, keys, s.usUnits, s.rangeOverrides, snap.vin), picked.isEmpty(), snap.vin)
