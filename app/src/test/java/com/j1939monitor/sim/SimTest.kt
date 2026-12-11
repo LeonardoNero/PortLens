@@ -79,4 +79,11 @@ class SimTest {
         val f = got.single { it.pgn == 65280 && it.sa == 249 }
         assertTrue(f.data.contentEquals(sent.data)); assertTrue(f.tUs > 0)
     }
+
+    @Test fun pulledModuleSilent() = kotlinx.coroutines.runBlocking {
+        val sim = SimSource(BusProfile.IH_CE_B67, false)
+        sim.pull(33)
+        val got = sim.frames().take(10).toList().flatten()
+        assertTrue(got.isNotEmpty() && got.none { it.sa == 33 })
+    }
 }
