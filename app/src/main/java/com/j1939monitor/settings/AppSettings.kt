@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -25,6 +26,11 @@ data class Settings(
     val highlightChanged: Boolean = true,
     /** Diagnostic requests (PGN 59904 from SA 249) for previous codes, freeze frames and IDs. */
     val allowRequests: Boolean = true,
+    val logFrames: Boolean = true,
+    val logEvents: Boolean = true,
+    /** A gap is an interval above this many times the PGN's learned interval. */
+    val gapFactor: Double = 3.0,
+    val maxLogMb: Int = 50,
     val gaugeColumns: Int = 3,
     /** Picked gauges as "sa:spn", in display order. Empty means the default set. */
     val gauges: List<String> = emptyList(),
@@ -56,6 +62,10 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         val showNa = booleanPreferencesKey("show_na")
         val highlight = booleanPreferencesKey("highlight_changed")
         val allowRequests = booleanPreferencesKey("allow_requests")
+        val logFrames = booleanPreferencesKey("log_frames")
+        val logEvents = booleanPreferencesKey("log_events")
+        val gapFactor = doublePreferencesKey("gap_factor")
+        val maxLogMb = intPreferencesKey("max_log_mb")
         val columns = intPreferencesKey("gauge_columns")
         val gauges = stringPreferencesKey("gauges")
         val overrides = stringPreferencesKey("range_overrides")
@@ -78,6 +88,10 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
             showNa = p[K.showNa] ?: d.showNa,
             highlightChanged = p[K.highlight] ?: d.highlightChanged,
             allowRequests = p[K.allowRequests] ?: d.allowRequests,
+            logFrames = p[K.logFrames] ?: d.logFrames,
+            logEvents = p[K.logEvents] ?: d.logEvents,
+            gapFactor = p[K.gapFactor] ?: d.gapFactor,
+            maxLogMb = p[K.maxLogMb] ?: d.maxLogMb,
             gaugeColumns = p[K.columns]?.coerceIn(2, 4) ?: d.gaugeColumns,
             gauges = p[K.gauges]?.split(',')?.filter { it.isNotBlank() } ?: d.gauges,
             rangeOverrides = decodeOverrides(p[K.overrides]),
@@ -98,6 +112,10 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         this[K.showNa] = s.showNa
         this[K.highlight] = s.highlightChanged
         this[K.allowRequests] = s.allowRequests
+        this[K.logFrames] = s.logFrames
+        this[K.logEvents] = s.logEvents
+        this[K.gapFactor] = s.gapFactor
+        this[K.maxLogMb] = s.maxLogMb
         this[K.columns] = s.gaugeColumns
         this[K.gauges] = s.gauges.joinToString(",")
         this[K.overrides] = encodeOverrides(s.rangeOverrides)

@@ -53,4 +53,13 @@ class SettingsStoreTest {
         s.update { it.copy(allowRequests = false) }
         assertEquals(false, s.settings.first().allowRequests)
     }
+
+    @Test fun loggingSettingsRoundTrip() = runBlocking {
+        val s = store()
+        val d = s.settings.first()
+        assertTrue(d.logFrames && d.logEvents); assertEquals(3.0, d.gapFactor, 0.0); assertEquals(50, d.maxLogMb)
+        s.update { it.copy(logFrames = false, gapFactor = 2.0, maxLogMb = 200) }
+        val r = s.settings.first()
+        assertEquals(false, r.logFrames); assertEquals(2.0, r.gapFactor, 0.0); assertEquals(200, r.maxLogMb)
+    }
 }
