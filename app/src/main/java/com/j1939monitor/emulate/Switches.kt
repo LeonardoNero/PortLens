@@ -67,8 +67,8 @@ object Catalog {
 }
 
 /** A Library entry with a name becomes a switch that sends the stored data when on. */
-fun learnedSwitch(e: LibEntry, before: ByteArray? = null, da: Int = 255) = SwitchDef(
-    "lib:${e.pgn}:${e.sa}:${e.name}", e.name, "flash", null, 1, 0, null, learnedFrom = e, offData = before, da = da,
+fun learnedSwitch(e: LibEntry, before: ByteArray? = e.offData, da: Int = e.da) = SwitchDef(
+    "lib:${e.pgn}:${e.sa}:${e.name}", e.name, "flash", null, 1, 0, null, momentary = e.momentary, learnedFrom = e, offData = before, da = da,
 )
 
 private const val REPEAT_US = 1_000_000L

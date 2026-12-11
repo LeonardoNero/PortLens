@@ -55,4 +55,19 @@ class LibraryTest {
         assertTrue(lib.loadError != null)
         try { lib.add(e); org.junit.Assert.fail("saved over an unreadable library") } catch (_: java.io.IOException) {}
     }
+
+    @Test fun learnedFieldsRoundTrip() {
+        val e = LibEntry("IC Bus", 0xEF00, 33, "Strobe", "", "byte 2", byteArrayOf(1, 2), false,
+            offData = byteArrayOf(0, 2), momentary = true, da = 0x21)
+        val w = java.io.StringWriter(); LibraryFile.write(listOf(e), w)
+        val back = LibraryFile.read(java.io.StringReader(w.toString())).single()
+        assertEquals(e, back)
+        assertEquals(listOf<Byte>(0, 2), back.offData!!.toList()); assertTrue(back.momentary); assertEquals(0x21, back.da)
+    }
+
+    @Test fun oldEightFieldLinesStillRead() {
+        val line = "IC Bus\t65280\t23\tFast idle\t\t\t0102\tconfirmed"
+        val e = LibraryFile.read(java.io.StringReader("${LibraryFile.MAGIC}\n$line\n")).single()
+        assertEquals(null, e.offData); assertEquals(false, e.momentary); assertEquals(255, e.da)
+    }
 }

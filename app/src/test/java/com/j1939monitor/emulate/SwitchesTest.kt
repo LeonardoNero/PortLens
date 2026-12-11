@@ -89,4 +89,13 @@ class SwitchesTest {
         val p = SwitchPanel(23, listOf(d)); p.set(d.id, true, 1_000_000)
         assertEquals(0x21, p.due(0, 1_100_000).single().da)
     }
+
+    @Test fun learnedSwitchUsesStoredOffDataAndKind() {
+        val e = com.j1939monitor.playground.LibEntry("IC Bus", 0xFF20, 33, "Strobe", "", "", byteArrayOf(0, 4), false,
+            offData = byteArrayOf(0, 0), momentary = true, da = 255)
+        val d = learnedSwitch(e)
+        assertTrue(d.momentary); assertEquals(listOf<Byte>(0, 0), d.offData!!.toList())
+    }
+
+    @Test fun confirmationKey() = assertEquals("IC Bus|regen_inhibit", confirmKey("IC Bus", "regen_inhibit"))
 }
