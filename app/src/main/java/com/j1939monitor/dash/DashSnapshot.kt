@@ -23,7 +23,7 @@ data class GaugeKey(val sa: Int, val spn: Int) {
 /** One gauge ready to draw. Fractions are 0..1 of the gauge scale; min and max are in display units. */
 data class GaugeState(
     val key: GaugeKey, val label: String, val module: String, val system: DashSystem,
-    val value: String, val unit: String, val min: Double, val max: Double,
+    val value: String, val unit: String, val baseUnit: String, val min: Double, val max: Double,
     val fraction: Float?, val warnFraction: Float?, val warning: Boolean,
     val normal: ClosedFloatingPointRange<Float>?, val seen: ClosedFloatingPointRange<Float>?,
     val generic: Boolean, val rangeSource: String?,
@@ -48,10 +48,11 @@ fun BusModel.dashSnapshot(
         val p = params[key.sa to key.spn]
         val def = GaugeCatalog.forSpn(key.spn, p?.def?.name ?: "SPN ${key.spn}", fallbackMax(p))
         val unit = p?.def?.unit ?: ""
-        val scale = p?.def?.scale ?: 1.0
         val span = def.max - def.min
         fun frac(v: Double): Float = ((v - def.min) / span).coerceIn(0.0, 1.0).toFloat()
-        fun show(v: Double?): String = v?.let { Units.show(it, unit, scale, us).first } ?: "–"
+        // Gauge precision: whole numbers on wide scales, one decimal on narrow ones (battery, DPF pressure).
+        val gaugeScale = if (span < 40) 0.1 else 1.0
+        fun show(v: Double?): String = v?.let { Units.show(it, unit, gaugeScale, us).first } ?: "–"
 
         val fresh = p?.cur != null && nowUs - p.tUs <= STALE_US
         val cur = if (fresh) p!!.cur else null
@@ -60,7 +61,7 @@ fun BusModel.dashSnapshot(
         val warning = cur != null && ((def.warnHigh != null && cur > def.warnHigh) || (def.warnLow != null && cur < def.warnLow))
         GaugeState(
             key = key, label = def.label, module = SaNames.name(key.sa), system = def.system,
-            value = show(cur), unit = Units.label(unit, us),
+            value = show(cur), unit = Units.label(unit, us), baseUnit = unit,
             min = Units.convert(def.min, unit, us), max = Units.convert(def.max, unit, us),
             fraction = cur?.let(::frac),
             warnFraction = (def.warnHigh ?: def.warnLow)?.let(::frac),
@@ -69,7 +70,7 @@ fun BusModel.dashSnapshot(
             seen = seen,
             generic = range?.generic == true, rangeSource = range?.source,
             cur = show(cur), seenMin = show(p?.min), seenMax = show(p?.max),
-            normalText = range?.let { r -> r.toDisplay(unit, us).let { (lo, hi) -> "${fmtValue(lo, scale)}–${fmtValue(hi, scale)}" } },
+            normalText = range?.let { r -> r.toDisplay(unit, us).let { (lo, hi) -> "${fmtValue(lo, gaugeScale)}–${fmtValue(hi, gaugeScale)}" } },
         )
     }
 }

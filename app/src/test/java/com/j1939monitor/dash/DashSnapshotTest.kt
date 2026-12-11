@@ -58,4 +58,14 @@ class DashSnapshotTest {
         val us = m.dashSnapshot(450_000_000, listOf(GaugeKey(0, 110)), true, emptyMap(), null).single()
         assertEquals("°F", us.unit); assertEquals(248.0, us.max, 1e-9); assertEquals(metric.fraction!!, us.fraction!!, 1e-6f)
     }
+
+    @Test fun gaugeValuesUseGaugePrecision() {
+        val m = BusModel()
+        m.ingest(listOf(
+            Frame(0, 65262, 6, 0, 255, encode(65262, mapOf(110 to 85.0, 175 to 97.3))),
+            Frame(0, 65271, 6, 0, 255, encode(65271, mapOf(168 to 13.95))),
+        ))
+        val g = m.dashSnapshot(0, listOf(GaugeKey(0, 175), GaugeKey(0, 168)), true, emptyMap(), null)
+        assertEquals("207", g[0].value); assertEquals("14.0", g[1].value)
+    }
 }

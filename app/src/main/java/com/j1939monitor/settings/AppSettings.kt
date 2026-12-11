@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.j1939monitor.sim.BusProfile
@@ -22,7 +23,22 @@ data class Settings(
     val keepScreenOn: Boolean = true,
     val showNa: Boolean = false,
     val highlightChanged: Boolean = true,
+    val gaugeColumns: Int = 3,
+    /** Picked gauges as "sa:spn", in display order. Empty means the default set. */
+    val gauges: List<String> = emptyList(),
+    /** Normal-range overrides keyed "vin|spn", in metric units. */
+    val rangeOverrides: Map<String, Pair<Double, Double>> = emptyMap(),
 )
+
+internal fun encodeOverrides(m: Map<String, Pair<Double, Double>>): String =
+    m.entries.joinToString(";") { (k, v) -> "$k=${v.first},${v.second}" }
+
+internal fun decodeOverrides(s: String?): Map<String, Pair<Double, Double>> =
+    s.orEmpty().split(';').mapNotNull { e ->
+        val (k, v) = e.split('=').takeIf { it.size == 2 } ?: return@mapNotNull null
+        val (lo, hi) = v.split(',').mapNotNull { it.toDoubleOrNull() }.takeIf { it.size == 2 } ?: return@mapNotNull null
+        k to (lo to hi)
+    }.toMap()
 
 val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
@@ -37,6 +53,9 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         val keepOn = booleanPreferencesKey("keep_screen_on")
         val showNa = booleanPreferencesKey("show_na")
         val highlight = booleanPreferencesKey("highlight_changed")
+        val columns = intPreferencesKey("gauge_columns")
+        val gauges = stringPreferencesKey("gauges")
+        val overrides = stringPreferencesKey("range_overrides")
     }
 
     private inline fun <reified E : Enum<E>> Preferences.enumOr(key: Preferences.Key<String>, default: E): E =
@@ -55,6 +74,9 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
             keepScreenOn = p[K.keepOn] ?: d.keepScreenOn,
             showNa = p[K.showNa] ?: d.showNa,
             highlightChanged = p[K.highlight] ?: d.highlightChanged,
+            gaugeColumns = p[K.columns]?.coerceIn(2, 4) ?: d.gaugeColumns,
+            gauges = p[K.gauges]?.split(',')?.filter { it.isNotBlank() } ?: d.gauges,
+            rangeOverrides = decodeOverrides(p[K.overrides]),
         )
     }
 
@@ -71,5 +93,8 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         this[K.keepOn] = s.keepScreenOn
         this[K.showNa] = s.showNa
         this[K.highlight] = s.highlightChanged
+        this[K.columns] = s.gaugeColumns
+        this[K.gauges] = s.gauges.joinToString(",")
+        this[K.overrides] = encodeOverrides(s.rangeOverrides)
     }
 }

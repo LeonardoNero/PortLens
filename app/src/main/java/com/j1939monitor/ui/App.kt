@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.j1939monitor.ui.dash.DashScreen
 import com.j1939monitor.ui.live.LiveScreen
 import com.j1939monitor.ui.settings.SettingsGroup
 import com.j1939monitor.ui.settings.SettingsScreen
@@ -77,6 +78,7 @@ fun App(vm: BusViewModel = viewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val live by vm.live.collectAsStateWithLifecycle()
     val message by vm.sourceMessage.collectAsStateWithLifecycle()
+    val dash by vm.dash.collectAsStateWithLifecycle()
     var screen by rememberSaveable { mutableStateOf(Screen.LIVE) }
     var lastTab by rememberSaveable { mutableStateOf(Screen.LIVE) }
     var settingsAt by rememberSaveable { mutableStateOf<SettingsGroup?>(null) }
@@ -145,6 +147,7 @@ fun App(vm: BusViewModel = viewModel()) {
             saveable.SaveableStateProvider(screen.name) {
                 when (screen) {
                     Screen.LIVE -> LiveScreen(live, message, settings.highlightChanged, mod)
+                    Screen.DASH -> DashScreen(dash, settings.gaugeColumns, message, vm, mod)
                     else -> Placeholder(screen.title, "Arrives in build step ${screen.plan}", mod)
                 }
             }

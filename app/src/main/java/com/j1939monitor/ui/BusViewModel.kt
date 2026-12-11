@@ -24,6 +24,17 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.j1939monitor.dash.GaugeKey
+import com.j1939monitor.dash.GaugeState
+import com.j1939monitor.dash.PickerRow
+import com.j1939monitor.dash.dashSnapshot
+import com.j1939monitor.dash.defaultSelection
+import com.j1939monitor.dash.pickerRows
+import com.j1939monitor.dash.resetSeen
+import com.j1939monitor.decode.Units
+
+data class DashState(val gauges: List<GaugeState>, val usingDefault: Boolean)
 
 class BusViewModel(app: Application) : AndroidViewModel(app) {
     private val store = SettingsStore(app)
@@ -32,6 +43,13 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _live = MutableStateFlow<LiveSnapshot?>(null)
     val live: StateFlow<LiveSnapshot?> = _live.asStateFlow()
+
+    private val _dash = MutableStateFlow<DashState?>(null)
+    val dash: StateFlow<DashState?> = _dash.asStateFlow()
+
+    /** The running model; touched only on [busDispatcher]. */
+    private var model: BusModel? = null
+    private var vin: String? = null
 
     /** Shown in place of data when the chosen source cannot run yet. */
     private val _sourceMessage = MutableStateFlow<String?>(null)
@@ -46,6 +64,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                 .distinctUntilChanged()
                 .collectLatest { (source, profile, faults) ->
                     _live.value = null
+                    _dash.value = null
                     if (source != DataSource.SIMULATED) {
                         _sourceMessage.value = "Adapter support arrives in the next build."
                         return@collectLatest
@@ -53,18 +72,44 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                     _sourceMessage.value = null
                     val model = BusModel()
                     val clock = SourceClock()
+                    withContext(busDispatcher) { this@BusViewModel.model = model }
                     val sim = SimSource(profile, faults)
                     coroutineScope {
                         launch(busDispatcher) { sim.frames().collect { model.ingest(it); clock.onIngest(model.lastUs, System.nanoTime()) } }
                         launch(busDispatcher) {
                             while (true) {
                                 val s = settings.value
-                                _live.value = model.snapshot(clock.now(System.nanoTime()), sim.label, s.usUnits, s.showNa)
+                                val now = clock.now(System.nanoTime())
+                                val snap = model.snapshot(now, sim.label, s.usUnits, s.showNa)
+                                vin = snap.vin
+                                _live.value = snap
+                                val picked = s.gauges.mapNotNull(GaugeKey::decode)
+                                val keys = picked.ifEmpty { defaultSelection(model) }
+                                _dash.value = DashState(model.dashSnapshot(now, keys, s.usUnits, s.rangeOverrides, snap.vin), picked.isEmpty())
                                 delay(250)
                             }
                         }
                     }
                 }
+        }
+    }
+
+    /** Every value seen on this bus, for the gauge picker. */
+    suspend fun pickerRows(): List<PickerRow> = withContext(busDispatcher) { model?.pickerRows(settings.value.usUnits).orEmpty() }
+
+    fun resetSeen(key: GaugeKey) { viewModelScope.launch(busDispatcher) { model?.resetSeen(key) } }
+
+    fun resetAllSeen() { viewModelScope.launch(busDispatcher) { model?.resetMinMax() } }
+
+    fun setGauges(keys: List<GaugeKey>) = updateSettings { it.copy(gauges = keys.map(GaugeKey::encode)) }
+
+    /** Saves or clears ([range] null) this VIN's normal range for [spn], given in display units. */
+    fun setOverride(spn: Int, unit: String, range: Pair<Double, Double>?) {
+        val v = vin ?: return
+        updateSettings { s ->
+            val k = "$v|$spn"
+            val metric = range?.let { (lo, hi) -> Units.toMetric(lo, unit, s.usUnits) to Units.toMetric(hi, unit, s.usUnits) }
+            s.copy(rangeOverrides = if (metric == null) s.rangeOverrides - k else s.rangeOverrides + (k to metric))
         }
     }
 

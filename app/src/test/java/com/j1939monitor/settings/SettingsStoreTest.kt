@@ -38,4 +38,12 @@ class SettingsStoreTest {
         s.update { it.copy(faultScenario = !it.faultScenario) }
         assertEquals(false, s.settings.first().faultScenario)
     }
+
+    @Test fun dashboardSettingsRoundTrip() = runBlocking {
+        val s = store()
+        s.update { it.copy(gaugeColumns = 4, gauges = listOf("0:110", "11:904"), rangeOverrides = mapOf("VIN1|110" to (70.0 to 90.5))) }
+        val now = s.settings.first()
+        assertEquals(4, now.gaugeColumns); assertEquals(listOf("0:110", "11:904"), now.gauges)
+        assertEquals(70.0 to 90.5, now.rangeOverrides["VIN1|110"])
+    }
 }

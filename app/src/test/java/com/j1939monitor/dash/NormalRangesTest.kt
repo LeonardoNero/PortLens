@@ -38,4 +38,10 @@ class NormalRangesTest {
         val t = DoubleDoubleTap(1500)
         assertFalse(t.onDoubleTap(0)); assertTrue(t.onDoubleTap(1000)); assertFalse(t.onDoubleTap(1200)); assertFalse(t.onDoubleTap(5000))
     }
+
+    @Test fun toMetricInvertsConvert() {
+        assertEquals(90.0, com.j1939monitor.decode.Units.toMetric(194.0, "°C", us = true), 1e-9)
+        assertEquals(300.0, com.j1939monitor.decode.Units.toMetric(com.j1939monitor.decode.Units.convert(300.0, "kPa", true), "kPa", true), 1e-9)
+        assertEquals(42.0, com.j1939monitor.decode.Units.toMetric(42.0, "%", us = true), 0.0)
+    }
 }

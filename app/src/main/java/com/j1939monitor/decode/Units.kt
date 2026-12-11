@@ -14,6 +14,13 @@ object Units {
     /** [v] converted to US units when [us] is set and [unit] has a US form. */
     fun convert(v: Double, unit: String, us: Boolean): Double = if (us) this.us[unit]?.second?.invoke(v) ?: v else v
 
+    /** Inverse of [convert]: a value typed in display units back to [unit]. Every conversion here is linear. */
+    fun toMetric(v: Double, unit: String, us: Boolean): Double {
+        val f = (if (us) this.us[unit]?.second else null) ?: return v
+        val b = f(0.0); val a = f(1.0) - b
+        return (v - b) / a
+    }
+
     /** The unit label shown for [unit]. */
     fun label(unit: String, us: Boolean): String = if (us) this.us[unit]?.first ?: unit else unit
 

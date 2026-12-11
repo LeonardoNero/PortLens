@@ -56,6 +56,7 @@ private data class Header(val group: SettingsGroup) : Row
 private data class Toggle(val title: String, val sub: String, val get: (Settings) -> Boolean, val set: (Settings, Boolean) -> Settings) : Row
 private data class Choice(val title: String, val sub: String, val selected: (Settings) -> Boolean, val apply: (Settings) -> Settings) : Row
 private data class Note(val text: String) : Row
+private data class Action(val title: String, val sub: String, val run: (BusViewModel) -> Unit) : Row
 private data class Info(val title: String, val value: String) : Row
 
 private fun rows(): List<Row> = buildList {
@@ -72,7 +73,12 @@ private fun rows(): List<Row> = buildList {
     add(Header(SettingsGroup.LIVE))
     add(Toggle("Show not-available SPNs", "Values the module reports as n/a or error", { it.showNa }, { s, v -> s.copy(showNa = v) }))
     add(Toggle("Highlight changed bytes", "Amber for 1 s after a byte changes", { it.highlightChanged }, { s, v -> s.copy(highlightChanged = v) }))
-    listOf(SettingsGroup.DASHBOARD, SettingsGroup.HEALTH, SettingsGroup.PLAYGROUND, SettingsGroup.LIBRARY).forEach {
+    add(Header(SettingsGroup.DASHBOARD))
+    listOf(2, 3, 4).forEach { n ->
+        add(Choice("$n gauge columns", if (n == 3) "As in the mockup" else "", { it.gaugeColumns == n }, { it.copy(gaugeColumns = n) }))
+    }
+    add(Action("Reset all seen ranges", "Clears the blue min/max trails on every gauge", { it.resetAllSeen() }))
+    listOf(SettingsGroup.HEALTH, SettingsGroup.PLAYGROUND, SettingsGroup.LIBRARY).forEach {
         add(Header(it)); add(Note("Arrives in a later build"))
     }
     add(Header(SettingsGroup.ABOUT))
@@ -129,6 +135,7 @@ fun SettingsScreen(start: SettingsGroup, vm: BusViewModel, modifier: Modifier = 
                         )
                     }
                     is Note -> Text(r.text, color = Palette.TextDim, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
+                    is Action -> SettingRow(r.title, r.sub, onClick = { r.run(vm) }) {}
                     is Info -> SettingRow(r.title, "", onClick = null) { Text(r.value, color = Palette.TextDim) }
                 }
             }
