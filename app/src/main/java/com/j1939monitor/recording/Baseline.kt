@@ -21,6 +21,11 @@ class Baseline(
 ) {
     companion object {
         fun from(name: String, frames: List<Frame>): Baseline = Profiler().apply { frames.forEach(::onFrame) }.toBaseline(name)
+
+        /** Builds the baseline straight from a recording file, without loading every frame. */
+        fun fromFile(name: String, file: java.io.File): Baseline {
+            val p = Profiler(); RecordingFile.scan(file, p::onFrame); return p.toBaseline(name)
+        }
     }
 }
 

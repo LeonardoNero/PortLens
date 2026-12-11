@@ -162,7 +162,10 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                     _health.value = null
                     _modules.value = null
                     _events.value = emptyList()
-                    withContext(busDispatcher) { stopWriter("Logging stopped: data source changed"); stopRecorder() }
+                    val wasLogging = withContext(busDispatcher) {
+                        val on = writer != null
+                        stopWriter("Logging stopped: data source changed"); stopRecorder(); on
+                    }
                     vin = null
                     frameSource = null
                     val rec = replayReq?.let { r -> withContext(Dispatchers.IO) { loadRecording(r.file) } }
@@ -191,6 +194,9 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                         ReplaySource(rec, replayReq.startUs.coerceIn(rec.frames.first().tUs, rec.frames.last().tUs), control)
                     } else SimSource(profile, faults)
                     val nowFn: () -> Long = if (rec != null) ({ control.positionUs.value }) else ({ clock.now(System.nanoTime()) })
+                    if (wasLogging) withContext(busDispatcher) {
+                        startWriter(if (rec != null) "Replay started · ${replayReq!!.file.name} at ${clockLabel(replayReq.startUs.coerceIn(rec.frames.first().tUs, rec.frames.last().tUs))}" else "Source · ${sim.label}")
+                    }
                     events.source(rec?.let { r -> replayReq!!.startUs.coerceIn(r.frames.first().tUs, r.frames.last().tUs) } ?: 0, sim.label)
                     frameSource = sim
                     coroutineScope {
@@ -269,14 +275,19 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
         val s = settings.value
         viewModelScope.launch(busDispatcher) {
             stopWriter(null)
-            if (!on) return@launch
-            val w = LogWriter(logDir, s.maxLogMb.toLong() shl 20)
-            w.start(frames = s.logFrames, events = s.logEvents)
-            writer = w
-            w.event("Logging started · ${_live.value?.sourceLabel ?: "no source"}")
-            checkWriter()
-            _logging.value = _logging.value.copy(running = w.running, startedMs = System.currentTimeMillis(), error = w.error)
+            if (on) startWriter("Logging started · ${_live.value?.sourceLabel ?: "no source"}")
         }
+    }
+
+    /** On [busDispatcher] only. */
+    private fun startWriter(firstEvent: String) {
+        val s = settings.value
+        val w = LogWriter(logDir, s.maxLogMb.toLong() shl 20)
+        w.start(frames = s.logFrames, events = s.logEvents)
+        writer = w
+        w.event(firstEvent)
+        checkWriter()
+        _logging.value = _logging.value.copy(running = w.running, startedMs = System.currentTimeMillis(), error = w.error)
     }
 
     fun resetHealth() { viewModelScope.launch(busDispatcher) { model?.health?.reset() } }
@@ -394,9 +405,13 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
     fun replay(f: java.io.File) { _replayReq.value = ReplayReq(f, Long.MIN_VALUE) }
 
     /** Jumps to [tUs]; the panes start over from there with a fresh model. */
-    fun seek(tUs: Long) { _replayReq.value?.let { _replayReq.value = it.copy(startUs = tUs) } }
+    fun seek(tUs: Long) {
+        val r = _replayReq.value ?: return
+        _replay.value?.let { st -> if (st.control.speed.value == 0 && st.control.positionUs.value >= st.lastUs) st.control.speed.value = 1 }
+        _replayReq.value = r.copy(startUs = tUs)
+    }
 
-    fun backToLive() { _replayReq.value = null }
+    fun backToLive() { _replayReq.value = null; loadedRec = null }
 
     // ---- Baseline ----
 
@@ -409,7 +424,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                 if (name == null) { _baseline.value = null; return@collectLatest }
                 _baseline.value = BaselineState(name, null, null)
                 val b = withContext(Dispatchers.IO) {
-                    runCatching { Baseline.from(name, RecordingFile.read(java.io.File(recDir, name)).frames) }
+                    runCatching { Baseline.fromFile(name, java.io.File(recDir, name)) }
                 }
                 b.onSuccess { baseline = it }.onFailure { _baseline.value = BaselineState(name, null, "Couldn't read the baseline: ${it.message}") }
             }

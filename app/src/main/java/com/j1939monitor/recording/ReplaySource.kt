@@ -17,7 +17,8 @@ class ReplayControl {
 }
 
 /**
- * Plays [rec] from [startUs] in recording time, paced by [control]'s speed. At the end it pauses there.
+ * Plays [rec] from [startUs] in recording time, paced by [control]'s speed. Frames before [startUs] are
+ * sent unpaced first. At the end it pauses there.
  * Frame times stay as recorded, so every pane shows recording time.
  */
 class ReplaySource(private val rec: Recording, private val startUs: Long, private val control: ReplayControl, private val tickMs: Long = 50) : FrameSource {
@@ -30,6 +31,9 @@ class ReplaySource(private val rec: Recording, private val startUs: Long, privat
         while (i > 0 && frames[i - 1].tUs >= startUs) i--
         var pos = startUs
         control._position.value = pos
+        // Feed what came before the seek point at once (even when paused), so messages sent only
+        // once or rarely (VIN, component IDs, codes) are there. Times only move forward.
+        frames.subList(0, i).chunked(5000).forEach { emit(it) }
         while (true) {
             delay(tickMs)
             val speed = control.speed.value

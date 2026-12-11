@@ -48,4 +48,13 @@ class BaselineTest {
         val d = live(simulate(BusProfile.IH_CE_DT, false, 0, 30_000_000)).diff(b, 30_000_000)
         assertTrue(d.total >= 0)
     }
+
+    @Test fun baselineFromFileMatchesFromFrames() {
+        val dir = java.nio.file.Files.createTempDirectory("bl").toFile()
+        val frames = simulate(BusProfile.IH_CE_B67, false, 0, 20_000_000)
+        val w = RecordingWriter(dir, "sim") { 0 }; val f = w.start(); w.frames(frames); w.stop()
+        val a = Baseline.from("x", frames); val b = Baseline.fromFile("x", f)
+        assertEquals(a.modules, b.modules); assertEquals(a.streams, b.streams); assertEquals(a.values, b.values)
+        dir.deleteRecursively()
+    }
 }

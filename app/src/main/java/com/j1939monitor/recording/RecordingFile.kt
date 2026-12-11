@@ -27,8 +27,15 @@ object RecordingFile {
     }
 
     fun read(file: File): Recording {
+        val frames = ArrayList<Frame>()
+        val (start, source, marks) = scan(file) { frames += it }
+        return Recording(start, source, frames, marks)
+    }
+
+    /** Streams the frames of [file] to [onFrame] without holding them; returns start time, source and marks. */
+    fun scan(file: File, onFrame: (Frame) -> Unit): Triple<Long, String, List<Pair<Long, String>>> {
         var start: Long? = null; var source: String? = null
-        val frames = ArrayList<Frame>(); val marks = mutableListOf<Pair<Long, String>>()
+        val marks = mutableListOf<Pair<Long, String>>()
         file.bufferedReader().useLines { lines ->
             for (line in lines) {
                 when {
@@ -40,14 +47,14 @@ object RecordingFile {
                         marks += t to (if (sp < 0) "" else rest.substring(sp + 1))
                     }
                     line.startsWith("#") || line.startsWith("t_us") -> {}
-                    else -> parseRow(line)?.let(frames::add)
+                    else -> parseRow(line)?.let(onFrame)
                 }
             }
         }
         val fromName = logName.find(file.name)?.let {
             runCatching { SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).parse(it.groupValues[1])?.time }.getOrNull()
         }
-        return Recording(start ?: fromName ?: 0L, source ?: "Frame log", frames, marks)
+        return Triple(start ?: fromName ?: 0L, source ?: "Frame log", marks)
     }
 
     private fun parseRow(line: String): Frame? {

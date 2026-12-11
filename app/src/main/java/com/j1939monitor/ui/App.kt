@@ -149,8 +149,9 @@ fun App(vm: BusViewModel = viewModel()) {
     ) { pad ->
         val replayNow by vm.replay.collectAsStateWithLifecycle()
         val r = replayNow
-        val mod = if (r != null) Modifier.padding(pad).padding(top = 92.dp).fillMaxSize() else Modifier.padding(pad).fillMaxSize()
-        if (r != null && settingsAt == null) Box(Modifier.padding(pad)) { ReplayBanner(r, vm.timeLabel, vm::seek, vm::backToLive) }
+        Column(Modifier.padding(pad).fillMaxSize()) {
+        if (r != null && settingsAt == null) ReplayBanner(r, vm.timeLabel, vm::seek, vm::backToLive)
+        val mod = Modifier.weight(1f).fillMaxWidth()
         val at = settingsAt
         if (at != null) {
             SettingsScreen(at, vm, mod)
@@ -170,6 +171,7 @@ fun App(vm: BusViewModel = viewModel()) {
                     else -> Placeholder(screen.title, "Arrives in build step ${screen.plan}", mod)
                 }
             }
+        }
         }
     }
 }

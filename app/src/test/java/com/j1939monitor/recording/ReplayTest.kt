@@ -42,12 +42,20 @@ class ReplayTest {
 
     @Test fun startsAtSeekPoint() {
         val (got, _) = collect(5_000_000, 1, 500)
-        assertTrue(got.first().tUs >= 5_000_000); assertTrue(got.last().tUs <= 5_500_000)
+        val paced = got.filter { it.tUs >= 5_000_000 }
+        assertTrue(paced.isNotEmpty()); assertTrue(got.last().tUs <= 5_500_000)
+    }
+
+    /** A seek first feeds everything before the seek point at once, so one-off messages (VIN, IDs, DM1) aren't lost. */
+    @Test fun seekPrefillsHistoryEvenWhenPaused() {
+        val (got, _) = collect(5_000_000, 0, 500)
+        assertEquals(500, got.size)
+        assertEquals(0L, got.first().tUs); assertTrue(got.last().tUs < 5_000_000)
     }
 
     @Test fun stopsAtEnd() {
         val (got, ctl) = collect(9_000_000, 4, 2_000)
-        assertEquals(100, got.size)
+        assertEquals(100, got.count { it.tUs >= 9_000_000 })
         assertEquals(0, ctl.speed.value); assertEquals(rec.frames.last().tUs, ctl.positionUs.value)
     }
 }
