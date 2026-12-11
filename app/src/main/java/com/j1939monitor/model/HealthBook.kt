@@ -53,7 +53,8 @@ class HealthBook(var gapFactor: Double = 3.0) {
             60928 -> onClaim(f)
             60416 -> if (f.data.isNotEmpty() && (f.data[0].toInt() and 0xFF) == 255) transportAborts++
         }
-        if (f.pgn in NOT_PERIODIC) return
+        // Requests, commands and other messages sent to one address are event-driven, not periodic.
+        if (f.pgn in NOT_PERIODIC || (f.isPdu1 && f.da != 255)) return
         val s = streams.getOrPut(f.sa to f.pgn) { StreamGaps() }
         if (s.lastUs >= 0) {
             val dt = f.tUs - s.lastUs

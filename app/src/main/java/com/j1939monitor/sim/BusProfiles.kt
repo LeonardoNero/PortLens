@@ -9,7 +9,13 @@ enum class BusProfile(val label: String) {
 }
 
 /** One periodic message: [build] gets the route state and the time in seconds. */
-class Broadcast(val periodMs: Int, val sa: Int, val pgn: Int, val priority: Int, val build: (RouteState, Double) -> ByteArray)
+class Broadcast(
+    val periodMs: Int, val sa: Int, val pgn: Int, val priority: Int,
+    val da: Int = 255,
+    /** Sent only while this is true for the time in seconds. */
+    val active: (Double) -> Boolean = { true },
+    val build: (RouteState, Double) -> ByteArray,
+)
 
 private const val F = 0xFF.toByte()
 private val DM1_CLEAR = byteArrayOf(0x00, F, 0, 0, 0, 0, F, F)
@@ -62,6 +68,11 @@ fun broadcasts(profile: BusProfile, faults: Boolean): List<Broadcast> {
         Broadcast(1000, 3, 65226, 6) { _, _ -> DM1_CLEAR },
         Broadcast(5000, 3, 65259, 6) { _, _ -> text("ALLSN*3000PTS*6510987654*SIM*") },
         Broadcast(5000, 3, 60928, 6) { _, _ -> name(33, 3, 0x0A1F3) },
+        // Shift torque management: TSC1 to the engine, speed control at current rpm, for 0.5 s every 20 s.
+        Broadcast(10, 3, 0, 3, da = 0, active = { t -> t % 20 < 0.5 }) { s, _ ->
+            val r = (s.rpm / 0.125).toInt()
+            byteArrayOf(0x01, r.toByte(), (r shr 8).toByte(), F, F, F, F, F)
+        },
 
         Broadcast(100, 11, 61441, 6) { s, _ -> encode(61441, mapOf(521 to s.brakePct)) },
         Broadcast(100, 11, 65215, 6) { s, _ -> encode(65215, mapOf(904 to s.speedKmh)) },
@@ -73,6 +84,8 @@ fun broadcasts(profile: BusProfile, faults: Boolean): List<Broadcast> {
         Broadcast(1000, 23, 65269, 6) { _, _ -> encode(65269, mapOf(108 to 99.0, 170 to 21.0, 171 to 8.0)) },
         Broadcast(1000, 23, 65226, 6) { _, _ -> DM1_CLEAR },
         Broadcast(5000, 23, 60928, 6) { _, _ -> name(18, 23, 0x00C77) },
+        // The cluster asks the engine for the VIN every 30 s (the engine also broadcasts it every 5 s).
+        Broadcast(30000, 23, 59904, 6, da = 0) { _, _ -> byteArrayOf(0xEC.toByte(), 0xFE.toByte(), 0) },
 
         Broadcast(100, 33, 65313, 6) { s, _ -> byteArrayOf(0x21, F, 0x21, 0x11, (s.fuelPct * 2.55).toInt().toByte(), 0, 0x3F, 0xC5.toByte()) },
         Broadcast(1000, 33, 65226, 6) { _, _ -> DM1_CLEAR },
@@ -105,7 +118,8 @@ fun simulate(profile: BusProfile, faults: Boolean, fromUs: Long, toUs: Long): Li
             if (t < fromUs) continue
             val tSec = t / 1e6
             if (faults && b.sa == 33 && (tSec % Route.LOOP_S) in 200.0..230.0) continue
-            out += Frame(t, b.pgn, b.priority, b.sa, 255, b.build(Route.at(tSec), tSec))
+            if (!b.active(tSec)) continue
+            out += Frame(t, b.pgn, b.priority, b.sa, b.da, b.build(Route.at(tSec), tSec))
         }
     }
     if (faults) out += healthEvents(fromUs, toUs)

@@ -60,4 +60,12 @@ class SimTest {
         assertTrue(m.health.conflicts.isEmpty() && m.health.lost.isEmpty())
         assertEquals(0, m.health.transportAborts); assertEquals(0, m.health.missed(320_000_000))
     }
+
+    @Test fun simHasDirectedLinks() {
+        val m = com.j1939monitor.model.BusModel()
+        m.ingest(simulate(BusProfile.IH_CE_B67, false, 0, 60_000_000))
+        val l = m.links.links(60_000_000).map { it.from to it.to }.toSet()
+        assertTrue(l.toString(), l.containsAll(setOf(23 to 0, 3 to 0)))
+        assertEquals(0, m.health.missed(60_000_000))
+    }
 }
