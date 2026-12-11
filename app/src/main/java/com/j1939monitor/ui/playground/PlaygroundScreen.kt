@@ -1,5 +1,11 @@
 package com.j1939monitor.ui.playground
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.border
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.Color
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -71,6 +77,14 @@ fun PlaygroundScreen(vm: BusViewModel, onOpenSafety: () -> Unit, onEmulate: () -
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf<Target?>(null) }
+    var onlySa by rememberSaveable { mutableStateOf<Int?>(null) }
+    var pgnFilter by rememberSaveable { mutableStateOf("") }
+    var frozen by remember { mutableStateOf<List<CaptureEvent>?>(null) }
+    val shown = (frozen ?: cap.events).filter { e ->
+        e.mark != null || ((onlySa == null || e.sa == onlySa) &&
+            (pgnFilter.isBlank() || pgnName(e.pgn).contains(pgnFilter.trim(), ignoreCase = true) || e.pgn.toString().contains(pgnFilter.trim())))
+    }
+    val hits = if (cap.autoFind) com.j1939monitor.playground.ToggleFinder.find(cap.events) else emptyList()
     var confirmReal by remember { mutableStateOf(false) }
     if (confirmReal) androidx.compose.material3.AlertDialog(
         onDismissRequest = { confirmReal = false },
@@ -135,13 +149,15 @@ fun PlaygroundScreen(vm: BusViewModel, onOpenSafety: () -> Unit, onEmulate: () -
         item {
             Card {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = { if (cap.running) vm.stopCapture() else { marks = 0; vm.startCapture() } },
-                        colors = ButtonDefaults.buttonColors(containerColor = if (cap.running) Palette.Red else Palette.Accent)) { Text(if (cap.running) "Stop capture" else "Capture") }
-                    if (cap.running) OutlinedButton(onClick = { marks++; vm.markCapture("Mark $marks") }, modifier = Modifier.padding(start = 8.dp)) { Text("Mark") }
+                    Button(onClick = { if (cap.running) vm.stopCapture() else { marks = 0; frozen = null; vm.startCapture() } },
+                        colors = ButtonDefaults.buttonColors(containerColor = if (cap.running) Palette.Red else Palette.Accent)) { Text(if (cap.running) "Stop" else "Capture") }
+                    if (cap.running && !cap.autoFind) OutlinedButton(onClick = { marks++; vm.markCapture("Mark $marks") }, modifier = Modifier.padding(start = 8.dp)) { Text("Mark") }
+                    if (!cap.running) OutlinedButton(onClick = { frozen = null; vm.startCapture(autoFind = true) }, modifier = Modifier.padding(start = 8.dp)) { Text("Auto-find a switch") }
                 }
                 Text(
                     when {
                         cap.learning -> "Learning the steady traffic… keep everything still for 3 s."
+                        cap.autoFind && cap.running -> if (hits.isEmpty()) "Now flip the switch on and off 2 or 3 times." else "Found it. Tap the match to label and save it, or keep flipping to be sure."
                         cap.running -> "Watching for changes. Work a switch or control, then tap Mark."
                         cap.events.isNotEmpty() -> "Capture stopped."
                         else -> "Capture hides steady traffic and lists new messages and changed bytes."
@@ -150,7 +166,28 @@ fun PlaygroundScreen(vm: BusViewModel, onOpenSafety: () -> Unit, onEmulate: () -
                 )
             }
         }
-        items(cap.events, key = { "e${it.id}" }) { e ->
+        if (cap.autoFind && hits.isNotEmpty()) items(hits.take(3), key = { "h${it.sa}-${it.pgn}-${it.byteIndex}" }) { h ->
+            Column(Modifier.fillMaxWidth().background(if (h === hits.first()) Color(0xFF16301F) else Palette.Surface, RoundedCornerShape(10.dp))
+                .border(1.dp, if (h === hits.first()) Palette.Green else Palette.Divider, RoundedCornerShape(10.dp))
+                .clickable { open = Target.Ev(h.last) }.padding(10.dp)) {
+                Text("${if (h === hits.first()) "Best match · " else ""}${SaNames.name(h.sa)} (${h.sa}) · ${pgnName(h.pgn)}", color = Palette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("byte ${h.byteIndex + 1} flipped ${h.toggles} times between ${h.values.joinToString(" and ") { "%02X".format(it) }}", color = Palette.TextDim, fontSize = 12.sp, fontFamily = Mono)
+            }
+        }
+        if (cap.events.isNotEmpty() && !cap.autoFind) item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val sas = cap.events.filter { it.mark == null }.map { it.sa }.distinct().sorted()
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(onlySa == null, { onlySa = null }, label = { Text("All modules") })
+                    sas.forEach { sa -> FilterChip(onlySa == sa, { onlySa = if (onlySa == sa) null else sa }, label = { Text("${SaNames.name(sa)} ($sa)") }) }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(pgnFilter, { pgnFilter = it }, label = { Text("PGN filter") }, singleLine = true, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { frozen = if (frozen == null) cap.events else null }) { Text(if (frozen == null) "Pause list" else "Resume (${cap.events.size - (frozen?.size ?: 0)} new)") }
+                }
+            }
+        }
+        items(if (cap.autoFind) emptyList() else shown, key = { "e${it.id}" }) { e ->
             if (e.mark != null) {
                 Text("—— ${e.mark} · ${vm.timeLabel(e.tUs)} ——", color = Palette.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))

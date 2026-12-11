@@ -104,7 +104,7 @@ data class BaselineState(val name: String, val diff: BaselineDiff?, val error: S
 
 private data class ReplayReq(val file: java.io.File, val startUs: Long)
 
-data class CaptureState(val running: Boolean, val learning: Boolean, val events: List<com.j1939monitor.playground.CaptureEvent>)
+data class CaptureState(val running: Boolean, val learning: Boolean, val events: List<com.j1939monitor.playground.CaptureEvent>, val autoFind: Boolean = false)
 
 /** Live interlock inputs and whether the source can send at all. */
 data class GateStatus(
@@ -553,7 +553,7 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
                                 events.update(now, mods, _faults.value!!, h)
                                 events.drainNew().forEach { logEvent("[${it.kind.label}] ${clockLabel(it.tUs)}  ${it.text}") }
                                 _events.value = events.events
-                                if (capture.running || _capture.value.running) _capture.value = CaptureState(capture.running, capture.learning(now), capture.events)
+                                if (capture.running || _capture.value.running) _capture.value = CaptureState(capture.running, capture.learning(now), capture.events, _capture.value.autoFind)
                                 (emuSource as? com.j1939monitor.emulate.SwitchPanel)?.takeIf { emulator != null }?.let { p ->
                                     _emu.value = _emu.value.copy(readback = p.readback(model, now))
                                 }
@@ -650,7 +650,11 @@ class BusViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setArmed(on: Boolean) { _armed.value = on && _replay.value == null && frameSource != null }
 
-    fun startCapture() { viewModelScope.launch(busDispatcher) { val m = model ?: return@launch; capture.start(m.lastUs); _capture.value = CaptureState(true, true, emptyList()) } }
+    /** [autoFind]: the user flips a switch a few times quickly, so fast-changing bytes are kept, not hidden. */
+    fun startCapture(autoFind: Boolean = false) { viewModelScope.launch(busDispatcher) {
+        val m = model ?: return@launch
+        capture.quietMoving = !autoFind; capture.start(m.lastUs); _capture.value = CaptureState(true, true, emptyList(), autoFind)
+    } }
 
     fun stopCapture() { viewModelScope.launch(busDispatcher) { capture.stop(); _capture.value = _capture.value.copy(running = false, learning = false) } }
 

@@ -30,6 +30,8 @@ class CaptureBook(private val learnUs: Long = 3_000_000, private val cap: Int = 
     private var nextId = 1
 
     val running get() = startUs != null
+    /** Hide bytes that keep changing. Off for auto-find, where the user flips a switch quickly on purpose. */
+    var quietMoving = true
     /** Newest first. */
     val events: List<CaptureEvent> get() = list.toList()
 
@@ -64,7 +66,7 @@ class CaptureBook(private val learnUs: Long = 3_000_000, private val cap: Int = 
                 val q = st.recent[i]; q.addLast(f.tUs)
                 while (q.isNotEmpty() && f.tUs - q.first() > QUIET_WINDOW_US) q.removeFirst()
                 val vs = st.values[i]; vs += f.data[i]
-                if (q.size >= QUIET_AFTER || vs.size > MAX_SWITCH_VALUES) st.noisy[i] = true
+                if ((quietMoving && q.size >= QUIET_AFTER) || vs.size > MAX_SWITCH_VALUES) st.noisy[i] = true
             }
             if (real.isNotEmpty()) add(CaptureEvent(nextId++, f.tUs, f.sa, f.pgn, f.da, f.priority, st.data.copyOf(), f.data.copyOf(), real))
         }
